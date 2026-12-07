@@ -74,11 +74,31 @@ function sanitizedHtml(html) {
 }
 
 async function getJson(path, signal) {
-  const response = await fetch(api + path, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])
-  });
-  if (!response.ok) throw new Error("Hacker News is unavailable");
-  return response.json();
+  const timeoutMs = 15000;
+  let requestSignal;
+  let cleanup;
+  if (typeof AbortSignal.any === "function" && typeof AbortSignal.timeout === "function") {
+    requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+  } else {
+    const controller = new AbortController();
+    const onAbort = () => controller.abort(signal.reason);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), timeoutMs);
+    requestSignal = controller.signal;
+    cleanup = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    };
+  }
+
+  try {
+    const response = await fetch(api + path, { signal: requestSignal });
+    if (!response.ok) throw new Error("Hacker News is unavailable");
+    return await response.json();
+  } finally {
+    cleanup?.();
+  }
 }
 
 function getItem(id, signal) {
