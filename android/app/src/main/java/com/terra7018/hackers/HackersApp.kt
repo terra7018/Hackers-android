@@ -2,6 +2,7 @@ package com.terra7018.hackers
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -206,8 +207,13 @@ private fun Context.openWeb(url: String, external: Boolean) {
         Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
     } else CustomTabsIntent.Builder().setShowTitle(true).build().intent.apply { data = uri }
     try {
-        (customTabsBrowser ?: defaultBrowser)?.let(browserIntent::setPackage)
-        startActivity(browserIntent)
+        val target = customTabsBrowser ?: defaultBrowser
+        val launchIntent = if (target != null) browserIntent.setPackage(target)
+        else Intent.createChooser(browserIntent, null).putExtra(
+            Intent.EXTRA_EXCLUDE_COMPONENTS,
+            arrayOf(ComponentName(this, MainActivity::class.java)),
+        )
+        startActivity(launchIntent)
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(this, "No browser is available.", Toast.LENGTH_SHORT).show()
     }
