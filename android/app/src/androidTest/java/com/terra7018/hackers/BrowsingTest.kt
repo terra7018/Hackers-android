@@ -1,5 +1,8 @@
 package com.terra7018.hackers
 
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +28,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.core.content.IntentCompat
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -125,6 +130,30 @@ class BrowsingTest {
             .performTouchInput { longClick(topLeft + center / 3f) }
         compose.onNodeWithText("Share comment").assertIsDisplayed()
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
+
+        var chooser: Intent? = null
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_CHOOSER) return null
+                chooser = intent
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
+        }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.addMonitor(monitor)
+        try {
+            compose.onNodeWithText("Share comment").performClick()
+            val shared = compose.runOnIdle {
+                checkNotNull(IntentCompat.getParcelableExtra(
+                    checkNotNull(chooser), Intent.EXTRA_INTENT, Intent::class.java,
+                ))
+            }
+            assertEquals(Intent.ACTION_SEND, shared.action)
+            assertEquals("text/plain", shared.type)
+            assertEquals("https://news.ycombinator.com/item?id=2", shared.getStringExtra(Intent.EXTRA_TEXT))
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
     }
 
     private fun openLongDiscussion() {
