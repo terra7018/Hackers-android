@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -92,21 +93,20 @@ fun SearchScreen(
     openStory: (Story) -> Unit,
     openArticle: (Story) -> Unit,
     autoFocus: Boolean,
-    onAutoFocusHandled: () -> Unit,
+    onSearchFocusChanged: (Boolean) -> Unit,
 ) {
     val query = model.searchQuery.trim()
     val focus = LocalFocusManager.current
     val searchField = remember { FocusRequester() }
-    LaunchedEffect(autoFocus) {
-        if (autoFocus) {
-            searchField.requestFocus()
-            onAutoFocusHandled()
-        }
+    val focusOnEntry = remember { autoFocus }
+    LaunchedEffect(Unit) {
+        if (focusOnEntry) searchField.requestFocus()
     }
     Column(modifier.imePadding()) {
         OutlinedTextField(
             model.searchQuery, model::updateSearchQuery,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(searchField),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                .focusRequester(searchField).onFocusChanged { onSearchFocusChanged(it.isFocused) },
             label = { Text("Search Hacker News") },
             trailingIcon = if (model.searchQuery.isNotEmpty()) {
                 {

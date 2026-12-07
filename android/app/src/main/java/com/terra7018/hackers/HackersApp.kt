@@ -34,10 +34,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -72,8 +72,11 @@ fun HackersApp(model: HackersViewModel) {
     val context = LocalContext.current
     val settings by model.store.settings
     var screen by rememberSaveable { mutableStateOf(Screen.FEED) }
-    var searchFocusRequested by remember { mutableStateOf(false) }
+    var searchFieldFocused by rememberSaveable { mutableStateOf(false) }
     val discussion = model.discussion
+    LaunchedEffect(discussion != null) {
+        if (discussion != null) searchFieldFocused = false
+    }
     val useDark = when (settings.theme) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.DARK -> true
@@ -146,7 +149,7 @@ fun HackersApp(model: HackersViewModel) {
                                 IconButton(onClick = { model.loadFeed() }) { Icon(Icons.Filled.Refresh, "Refresh") }
                             }
                             IconButton(onClick = {
-                                searchFocusRequested = true
+                                searchFieldFocused = true
                                 screen = Screen.SEARCH
                             }) { Icon(Icons.Filled.Search, "Search") }
                             IconButton(
@@ -184,8 +187,8 @@ fun HackersApp(model: HackersViewModel) {
                 screen == Screen.SETTINGS -> SettingsScreen(settings, model.store::update, modifier)
                 screen == Screen.SEARCH -> SearchScreen(
                     model, settings, modifier, openStory, openArticle,
-                    autoFocus = searchFocusRequested,
-                    onAutoFocusHandled = { searchFocusRequested = false },
+                    autoFocus = searchFieldFocused,
+                    onSearchFocusChanged = { searchFieldFocused = it },
                 )
                 else -> FeedScreen(model, settings, modifier, openStory, openArticle)
             }

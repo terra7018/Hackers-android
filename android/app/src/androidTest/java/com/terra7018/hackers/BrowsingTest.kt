@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -91,6 +92,20 @@ class BrowsingTest {
     }
 
     @Test
+    fun restoringSearchPreservesWhetherTheQueryFieldWasFocused() {
+        val restoration = StateRestorationTester(compose)
+        start(restoration = restoration)
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("terminal").assertIsFocused().performImeAction()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("terminal").assertIsNotFocused()
+    }
+
+    @Test
     fun savesSearchResultsAndRemovesBookmarksWithoutOpeningDiscussion() {
         start()
         val preferences = compose.activity.getSharedPreferences("instrumented", 0)
@@ -149,6 +164,7 @@ class BrowsingTest {
     private fun start(
         failFirstDiscussion: Boolean = false,
         initialSettings: UserSettings = UserSettings(),
+        restoration: StateRestorationTester? = null,
     ): UserStore {
         val preferences = compose.activity.getSharedPreferences("instrumented", 0)
         preferences.edit().clear().commit()
@@ -177,7 +193,8 @@ class BrowsingTest {
                 SearchPage(if (query == "terminal") listOf(if (newest) newestStory else story) else emptyList(), null)
         }
         val model = compose.runOnUiThread { HackersViewModel(source, store) }
-        compose.setContent { HackersApp(model) }
+        if (restoration == null) compose.setContent { HackersApp(model) }
+        else restoration.setContent { HackersApp(model) }
         return store
     }
 }
