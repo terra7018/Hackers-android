@@ -145,11 +145,7 @@ fun HackersApp(model: HackersViewModel) {
                             }
                             IconButton(onClick = { screen = Screen.SEARCH }) { Icon(Icons.Filled.Search, "Search") }
                             IconButton(
-                                onClick = {
-                                    model.selectCategory(if (model.category == Category.BOOKMARKS) {
-                                        settings.lastCategory
-                                    } else Category.BOOKMARKS)
-                                },
+                                onClick = model::toggleBookmarks,
                                 modifier = Modifier.semantics {
                                     stateDescription = if (model.category == Category.BOOKMARKS) "Selected" else "Not selected"
                                 },

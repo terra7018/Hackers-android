@@ -9,30 +9,38 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -69,8 +77,8 @@ fun FeedScreen(
         key(category) {
             StoryList(
                 if (category == Category.BOOKMARKS) Page<Story, String>(items = settings.bookmarks) else model.feed,
-                settings, openStory, openArticle, model::loadFeed,
-                if (category == Category.BOOKMARKS) "No bookmarks yet. Save a story from its discussion." else "No stories in this feed.",
+                settings, openStory, openArticle, model::toggleBookmark, model::loadFeed,
+                if (category == Category.BOOKMARKS) "No bookmarks yet. Save stories using the heart icon." else "No stories in this feed.",
             )
         }
     }
@@ -84,44 +92,42 @@ fun SearchScreen(
     openStory: (Story) -> Unit,
     openArticle: (Story) -> Unit,
 ) {
-    var input by rememberSaveable { mutableStateOf(model.searchQuery) }
+    val query = model.searchQuery.trim()
     val focus = LocalFocusManager.current
-    fun submit() {
-        if (input.isNotBlank()) {
-            focus.clearFocus()
-            model.search(input)
-        }
+    val searchField = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (query.isEmpty()) searchField.requestFocus()
     }
-    Column(modifier) {
-        Row(
-            Modifier.padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                input, { input = it },
-                modifier = Modifier.weight(1f),
-                label = { Text("Search Hacker News") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit() }),
-            )
-            Button(onClick = ::submit, enabled = input.isNotBlank()) { Text("Search") }
-        }
+    Column(modifier.imePadding()) {
+        OutlinedTextField(
+            model.searchQuery, model::updateSearchQuery,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(searchField),
+            label = { Text("Search Hacker News") },
+            trailingIcon = if (model.searchQuery.isNotEmpty()) {
+                {
+                    IconButton(onClick = {
+                        model.updateSearchQuery("")
+                        searchField.requestFocus()
+                    }) { Icon(Icons.Filled.Close, "Clear search") }
+                }
+            } else null,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        )
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false to "Popular", true to "Newest").forEach { (newest, label) ->
                 FilterChip(
                     selected = newest == model.newestFirst,
-                    onClick = { model.search(model.searchQuery, newest) },
+                    onClick = { model.updateSearchSort(newest) },
                     label = { Text(label) },
                 )
             }
         }
-        key(model.searchQuery, model.newestFirst) {
+        key(query, model.newestFirst) {
             StoryList(
-                model.searchResults, settings, openStory, openArticle,
-                { append -> model.search(model.searchQuery, append = append) },
-                if (model.searchQuery.isEmpty()) "Search Hacker News stories by keyword." else "No matching stories.",
+                model.searchResults, settings, openStory, openArticle, model::toggleBookmark, model::loadSearch,
+                if (query.isEmpty()) "Search Hacker News stories by keyword." else "No matching stories.",
             )
         }
     }
@@ -133,6 +139,7 @@ private fun StoryList(
     settings: UserSettings,
     openStory: (Story) -> Unit,
     openArticle: (Story) -> Unit,
+    toggleBookmark: (Story) -> Unit,
     load: (Boolean) -> Unit,
     empty: String,
 ) {
@@ -146,10 +153,11 @@ private fun StoryList(
     }
 
     LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
+        val bookmarkedIds = settings.bookmarks.mapTo(mutableSetOf(), Story::id)
         items(page.items, key = Story::id) { story ->
             StoryEntry(
-                story, settings.compact, settings.dimRead && story.id in settings.readStories,
-                { openStory(story) }, { openArticle(story) },
+                story, settings.compact, story.id in settings.readStories, settings.dimRead,
+                story.id in bookmarkedIds, { openStory(story) }, { openArticle(story) }, { toggleBookmark(story) },
             )
             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
         }
@@ -164,11 +172,22 @@ private fun StoryEntry(
     story: Story,
     compact: Boolean,
     read: Boolean,
+    dimRead: Boolean,
+    bookmarked: Boolean,
     openStory: () -> Unit,
     openArticle: () -> Unit,
+    toggleBookmark: () -> Unit,
 ) {
+    val dimmed = read && dimRead
     Column(
         Modifier.fillMaxWidth().clickable(onClickLabel = "Open discussion", onClick = openStory)
+            .semantics {
+                stateDescription = when {
+                    dimmed -> "Read, dimmed"
+                    read -> "Read"
+                    else -> "Unread"
+                }
+            }
             .padding(start = 20.dp, end = 20.dp, top = if (compact) 10.dp else 16.dp, bottom = 7.dp),
     ) {
         story.domain?.let {
@@ -178,7 +197,7 @@ private fun StoryEntry(
             story.title,
             style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = 3.dp),
         )
         if (!compact) {
@@ -205,7 +224,15 @@ private fun StoryEntry(
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
-            if (story.articleUrl != null) TextButton(onClick = openArticle) { Text("Read article") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (story.articleUrl != null) TextButton(onClick = openArticle) { Text("Read article") }
+                IconButton(onClick = toggleBookmark) {
+                    Icon(
+                        if (bookmarked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        if (bookmarked) "Remove bookmark" else "Bookmark",
+                    )
+                }
+            }
         }
     }
 }
