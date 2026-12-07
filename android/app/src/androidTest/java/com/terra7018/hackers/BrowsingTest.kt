@@ -3,6 +3,7 @@ package com.terra7018.hackers
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -32,8 +33,12 @@ class BrowsingTest {
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
         compose.onNodeWithContentDescription("Collapse thread by alice").performClick()
         compose.onNodeWithText("A nested reply").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Expand thread by alice").performClick()
+        compose.onNodeWithContentDescription("Expand thread by alice")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 reply hidden"))
+            .performClick()
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Collapse thread by alice")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 
     @Test
