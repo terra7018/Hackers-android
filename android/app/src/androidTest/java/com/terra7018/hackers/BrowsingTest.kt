@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onRoot
@@ -39,8 +40,12 @@ class BrowsingTest {
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
         compose.onNodeWithContentDescription("Collapse thread by alice").performClick()
         compose.onNodeWithText("A nested reply").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Expand thread by alice").performClick()
+        compose.onNodeWithContentDescription("Expand thread by alice")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 reply hidden"))
+            .performClick()
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Collapse thread by alice")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 
     @Test
@@ -70,7 +75,7 @@ class BrowsingTest {
         waitForStory(story)
         compose.onNodeWithText(story.title).assertIsDisplayed()
 
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(moreResults.last().title))
+        compose.onNode(hasScrollToNodeAction()).performScrollToIndex(moreResults.size)
         compose.onNodeWithText(moreResults.last().title).assertIsDisplayed()
         compose.onNodeWithText(story.title).assertIsNotDisplayed()
 
@@ -122,15 +127,15 @@ class BrowsingTest {
         compose.onNodeWithContentDescription("Search").performClick()
         compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
         waitForStory(story)
-        compose.onNodeWithContentDescription("Bookmark").performClick()
+        compose.onNodeWithContentDescription("Bookmark: ${story.title}").performClick()
         compose.onNodeWithText(story.title)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread"))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Bookmarks").performClick()
         compose.onNodeWithText(story.title).assertIsDisplayed()
         check(UserStore(preferences).settings.value.bookmarks.single().id == story.id)
 
-        compose.onNodeWithContentDescription("Remove bookmark").performClick()
+        compose.onNodeWithContentDescription("Remove bookmark: ${story.title}").performClick()
         compose.onNodeWithText(story.title).assertDoesNotExist()
         check(UserStore(preferences).settings.value.bookmarks.isEmpty())
     }
@@ -158,13 +163,13 @@ class BrowsingTest {
         check(story.id in UserStore(preferences).settings.value.readStories)
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText(story.title)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Read, dimmed"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Read"))
 
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithText("Dim read stories").performClick()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText(story.title)
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Read"))
     }
 
     @Test
@@ -240,6 +245,24 @@ class BrowsingTest {
 
         compose.onNodeWithText("Retry").performClick()
         compose.onNodeWithText(refreshed.title).assertIsDisplayed()
+    }
+
+    @Test
+    fun updatesSettingsPersistsThemeAndExposesSectionHeadings() {
+        val store = start()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and
+                SemanticsMatcher.expectValue(SemanticsProperties.Text, listOf(androidx.compose.ui.text.AnnotatedString("Appearance"))),
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Dark").performClick()
+        compose.onNodeWithText("Dark").assertIsSelected()
+        compose.onNodeWithText("Compact feed").performClick()
+        check(store.settings.value.theme == ThemeMode.DARK)
+        check(store.settings.value.compact)
+        val persisted = UserStore(compose.activity.getSharedPreferences("instrumented", 0)).settings.value
+        check(persisted.theme == ThemeMode.DARK)
+        check(persisted.compact)
     }
 
     private fun waitForStory(story: Story) {

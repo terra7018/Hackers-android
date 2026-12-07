@@ -5,17 +5,21 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -45,12 +49,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +68,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+
+private val ReadableWidth = 760.dp
 
 @Composable
 fun FeedScreen(
@@ -69,15 +81,20 @@ fun FeedScreen(
     openArticle: (Story) -> Unit,
 ) {
     val category = model.category
-    Column(modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (category == Category.BOOKMARKS) {
             Text(
-                "Bookmarks", style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold, modifier = Modifier.padding(20.dp, 12.dp),
+                "Bookmarks",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.widthIn(max = ReadableWidth).fillMaxWidth()
+                    .padding(20.dp, 12.dp).semantics { heading() },
             )
         } else {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                Modifier.widthIn(max = ReadableWidth).fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp).selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Category.entries.filter { it.path != null }.forEach {
@@ -85,6 +102,7 @@ fun FeedScreen(
                         selected = it == category,
                         onClick = { model.selectCategory(it) },
                         label = { Text(it.label) },
+                        modifier = Modifier.semantics { role = Role.Tab },
                     )
                 }
             }
@@ -120,59 +138,78 @@ fun SearchScreen(
     val focus = LocalFocusManager.current
     val windowInfo = LocalWindowInfo.current
     val searchField = remember { FocusRequester() }
-    val focusOnEntry = remember { autoFocus }
-    var fieldFocused by remember { mutableStateOf(false) }
+    val scrollHeader = LocalDensity.current.fontScale >= 1.4f
+    var focusOnEntry by remember { mutableStateOf(autoFocus) }
     LaunchedEffect(Unit) {
-        if (focusOnEntry) {
-            snapshotFlow { windowInfo.isWindowFocused }.first { it }
-            searchField.requestFocus()
+        if (focusOnEntry && scrollHeader) {
+            listState.scrollToItem(0)
         }
     }
-    Column(modifier.imePadding()) {
-        OutlinedTextField(
-            model.searchQuery, model::updateSearchQuery,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                .focusRequester(searchField).onFocusChanged {
-                    if (fieldFocused != it.isFocused) {
-                        fieldFocused = it.isFocused
-                        if (windowInfo.isWindowFocused) onSearchFocusChanged(fieldFocused)
-                    }
-                },
-            label = { Text("Search Hacker News") },
-            trailingIcon = if (model.searchQuery.isNotEmpty()) {
-                {
-                    IconButton(onClick = {
-                        model.updateSearchQuery("")
-                        searchField.requestFocus()
-                    }) { Icon(Icons.Filled.Close, "Clear search") }
-                }
-            } else null,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-        )
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(false to "Popular", true to "Newest").forEach { (newest, label) ->
-                FilterChip(
-                    selected = newest == model.newestFirst,
-                    onClick = { model.updateSearchSort(newest) },
-                    label = { Text(label) },
-                )
+    val header: @Composable () -> Unit = {
+        var fieldFocused by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            if (focusOnEntry) {
+                snapshotFlow { windowInfo.isWindowFocused }.first { it }
+                searchField.requestFocus()
+                focusOnEntry = false
             }
         }
-        key(query, model.newestFirst) {
-            StoryList(
-                page = model.searchResults,
-                settings = settings,
-                listState = listState,
-                openStory = openStory,
-                openArticle = openArticle,
-                toggleBookmark = model::toggleBookmark,
-                load = model::loadSearch,
-                onRefresh = null,
-                empty = if (query.isEmpty()) "Search Hacker News stories by keyword." else "No matching stories.",
+        Column(
+            Modifier.widthIn(max = ReadableWidth).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                model.searchQuery, model::updateSearchQuery,
+                modifier = Modifier.fillMaxWidth()
+                    .focusRequester(searchField).onFocusChanged {
+                        if (fieldFocused != it.isFocused) {
+                            fieldFocused = it.isFocused
+                            if (windowInfo.isWindowFocused) onSearchFocusChanged(fieldFocused)
+                        }
+                    },
+                label = { Text("Search Hacker News") },
+                trailingIcon = if (model.searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = {
+                            model.updateSearchQuery("")
+                            searchField.requestFocus()
+                        }) { Icon(Icons.Filled.Close, "Clear search") }
+                    }
+                } else null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             )
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(false to "Popular", true to "Newest").forEach { (newest, label) ->
+                    FilterChip(
+                        selected = newest == model.newestFirst,
+                        onClick = { model.updateSearchSort(newest) },
+                        label = { Text(label) },
+                        modifier = Modifier.semantics { role = Role.RadioButton },
+                    )
+                }
+            }
         }
+    }
+    Column(modifier.imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!scrollHeader) header()
+        StoryList(
+            page = model.searchResults,
+            settings = settings,
+            listState = listState,
+            openStory = openStory,
+            openArticle = openArticle,
+            toggleBookmark = model::toggleBookmark,
+            load = model::loadSearch,
+            onRefresh = null,
+            empty = if (query.isEmpty()) "Search Hacker News stories by keyword." else "No matching stories.",
+            header = if (scrollHeader) header else null,
+            paginationKey = query to model.newestFirst,
+        )
     }
 }
 
@@ -188,18 +225,21 @@ private fun StoryList(
     load: (Boolean) -> Unit,
     onRefresh: (() -> Unit)?,
     empty: String,
+    modifier: Modifier = Modifier.fillMaxSize(),
+    header: (@Composable () -> Unit)? = null,
+    paginationKey: Any? = null,
 ) {
     val content: @Composable () -> Unit = {
-        if (page.items.isEmpty()) {
+        if (page.items.isEmpty() && header == null) {
             when {
-                page.loading -> Loading(Modifier.fillMaxSize())
-                page.error -> Failure("Couldn’t load stories.", { load(false) }, Modifier.fillMaxSize())
-                else -> EmptyMessage(empty, Modifier.fillMaxSize())
+                page.loading -> Loading(modifier)
+                page.error -> Failure("Couldn’t load stories.", { load(false) }, modifier)
+                else -> EmptyMessage(empty, modifier)
             }
         } else {
             val currentPage by rememberUpdatedState(page)
             val currentLoad by rememberUpdatedState(load)
-            LaunchedEffect(listState) {
+            LaunchedEffect(listState, paginationKey) {
                 snapshotFlow {
                     val info = listState.layoutInfo
                     val total = info.totalItemsCount
@@ -214,11 +254,12 @@ private fun StoryList(
                 }
             }
 
-            Column(Modifier.fillMaxSize()) {
+            Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
                 if (page.refreshError) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.widthIn(max = ReadableWidth).fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                         shape = MaterialTheme.shapes.small,
                     ) {
                         Row(
@@ -238,18 +279,40 @@ private fun StoryList(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
+                    if (header != null) {
+                        item(key = "header") { header() }
+                    }
+                    if (page.items.isEmpty()) {
+                        item(key = "empty") {
+                            Box(Modifier.widthIn(max = ReadableWidth).fillMaxWidth()) {
+                                when {
+                                    page.loading -> Loading(Modifier.fillMaxWidth().padding(24.dp))
+                                    page.error -> Failure("Couldn’t load stories.", { load(false) }, Modifier.fillMaxWidth())
+                                    else -> EmptyMessage(empty, Modifier.fillMaxWidth())
+                                }
+                            }
+                        }
+                        return@LazyColumn
+                    }
                     val bookmarkedIds = settings.bookmarks.mapTo(mutableSetOf(), Story::id)
                     items(page.items, key = Story::id) { story ->
-                        StoryEntry(
-                            story, settings.compact, story.id in settings.readStories, settings.dimRead,
-                            story.id in bookmarkedIds, { openStory(story) }, { openArticle(story) }, { toggleBookmark(story) },
-                        )
-                        HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                        Column(Modifier.widthIn(max = ReadableWidth).fillMaxWidth()) {
+                            StoryEntry(
+                                story, settings.compact, story.id in settings.readStories, settings.dimRead,
+                                story.id in bookmarkedIds, { openStory(story) }, { openArticle(story) }, { toggleBookmark(story) },
+                            )
+                            HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                        }
                     }
                     if (page.loading || page.error || page.next != null) {
-                        item(key = "page-footer") { PageFooter(page, "Load more stories") { load(true) } }
+                        item(key = "page-footer") {
+                            Box(Modifier.widthIn(max = ReadableWidth).fillMaxWidth()) {
+                                PageFooter(page, "Load more stories") { load(true) }
+                            }
+                        }
                     }
                 }
             }
@@ -260,7 +323,7 @@ private fun StoryList(
         PullToRefreshBox(
             isRefreshing = page.refreshing,
             onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize(),
+            modifier = modifier,
         ) {
             content()
         }
@@ -269,6 +332,7 @@ private fun StoryList(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StoryEntry(
     story: Story,
@@ -282,18 +346,16 @@ private fun StoryEntry(
 ) {
     val dimmed = read && dimRead
     Column(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Open discussion", onClick = openStory)
-            .alpha(if (dimmed) 0.55f else 1f)
-            .semantics {
-                if (dimRead) stateDescription = if (read) "Read, dimmed" else "Unread"
-            }
+        Modifier.fillMaxWidth()
+            .semantics { if (read) stateDescription = "Read" }
+            .clickable(onClickLabel = "Open discussion", onClick = openStory)
             .padding(start = 20.dp, end = 20.dp, top = if (compact) 10.dp else 16.dp, bottom = 7.dp),
     ) {
         val compactInfo = if (compact) story.compactMetadata() else ""
         if (story.domain != null || compactInfo.isNotEmpty()) {
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.Center,
             ) {
                 story.domain?.let {
                     Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -308,11 +370,13 @@ private fun StoryEntry(
                 }
             }
         }
+        val readAlpha = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) 0.85f else 0.72f
         Text(
             story.title,
             style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = if (dimmed) FontWeight.Normal else FontWeight.SemiBold,
+            color = if (dimmed) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = readAlpha)
+            else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = 3.dp),
         )
         if (!compact) {
@@ -324,14 +388,14 @@ private fun StoryEntry(
                 )
             }
         }
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.Center,
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.small,
-                modifier = Modifier.padding(vertical = 8.dp),
+                modifier = Modifier.align(Alignment.CenterVertically).padding(vertical = 8.dp),
             ) {
                 Text(
                     story.commentCount?.let { if (it == 1) "1 comment" else "$it comments" } ?: "Discussion",
@@ -339,14 +403,21 @@ private fun StoryEntry(
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (story.articleUrl != null) TextButton(onClick = openArticle) { Text("Read article") }
-                IconButton(onClick = toggleBookmark) {
-                    Icon(
-                        if (bookmarked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        if (bookmarked) "Remove bookmark" else "Bookmark",
-                    )
+            if (story.articleUrl != null) {
+                TextButton(
+                    onClick = openArticle,
+                    modifier = Modifier.align(Alignment.CenterVertically).semantics { contentDescription = "Read article: ${story.title}" },
+                ) {
+                    Text("Read article", Modifier.clearAndSetSemantics {})
                 }
+            }
+            val bookmarkAction = if (bookmarked) "Remove bookmark" else "Bookmark"
+            IconButton(
+                onClick = toggleBookmark,
+                modifier = Modifier.align(Alignment.CenterVertically)
+                    .semantics { contentDescription = "$bookmarkAction: ${story.title}" },
+            ) {
+                Icon(if (bookmarked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, contentDescription = null)
             }
         }
     }

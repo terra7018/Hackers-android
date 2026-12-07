@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -15,8 +16,14 @@ import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -50,10 +57,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
@@ -61,18 +73,32 @@ import kotlinx.coroutines.launch
 private val light = lightColorScheme(
     primary = Color(0xFFAD3908), onPrimary = Color.White,
     primaryContainer = Color(0xFFFFDBC9), onPrimaryContainer = Color(0xFF662100),
-    secondaryContainer = Color(0xFFFFDBC9), onSecondaryContainer = Color(0xFF662100),
+    secondary = Color(0xFF77574B), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFFDBC9), onSecondaryContainer = Color(0xFF5C2105),
     background = Color(0xFFFFF8F4), onBackground = Color(0xFF251A15),
     surface = Color(0xFFFFF8F4), onSurface = Color(0xFF251A15),
     surfaceVariant = Color(0xFFF6E8E0), onSurfaceVariant = Color(0xFF604D44),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFF1EA),
+    surfaceContainer = Color(0xFFFCEAE1),
+    surfaceContainerHigh = Color(0xFFF6E3D9),
+    surfaceContainerHighest = Color(0xFFF0DDD3),
+    outline = Color(0xFF85736B), outlineVariant = Color(0xFFD8C2B8),
 )
 private val dark = darkColorScheme(
     primary = Color(0xFFFFB693), onPrimary = Color(0xFF5E1900),
     primaryContainer = Color(0xFF803000), onPrimaryContainer = Color(0xFFFFDBC9),
-    secondaryContainer = Color(0xFF803000), onSecondaryContainer = Color(0xFFFFDBC9),
+    secondary = Color(0xFFE7BDB0), onSecondary = Color(0xFF442A20),
+    secondaryContainer = Color(0xFF632B0F), onSecondaryContainer = Color(0xFFFFDBC9),
     background = Color(0xFF1D1612), onBackground = Color(0xFFF2E0D7),
     surface = Color(0xFF1D1612), onSurface = Color(0xFFF2E0D7),
     surfaceVariant = Color(0xFF3A2D27), onSurfaceVariant = Color(0xFFDCC3B7),
+    surfaceContainerLowest = Color(0xFF17100D),
+    surfaceContainerLow = Color(0xFF251D19),
+    surfaceContainer = Color(0xFF2A211D),
+    surfaceContainerHigh = Color(0xFF352B26),
+    surfaceContainerHighest = Color(0xFF403630),
+    outline = Color(0xFFA08D84), outlineVariant = Color(0xFF53433C),
 )
 
 private enum class Screen { FEED, SEARCH, SETTINGS }
@@ -124,10 +150,25 @@ fun HackersApp(model: HackersViewModel) {
         }
     }
     MaterialTheme(colorScheme = if (useDark) dark else light) {
+        val density = LocalDensity.current
+        val fontScale = density.fontScale
+        val configuration = LocalConfiguration.current
+        val showBrandSubtitle = discussion == null && screen == Screen.FEED
+        val shortSearchWithKeyboard = discussion == null && screen == Screen.SEARCH && fontScale >= 1.4f &&
+            configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 480 &&
+            WindowInsets.ime.getBottom(density) > 0
+        val topBarHeight = when {
+            showBrandSubtitle && fontScale > 1.15f -> (64f * fontScale.coerceAtMost(1.75f)).dp
+            shortSearchWithKeyboard -> 48.dp
+            else -> TopAppBarDefaults.TopAppBarExpandedHeight
+        }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 TopAppBar(
+                    expandedHeight = topBarHeight,
+                    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                     title = {
                         val title = when {
@@ -136,14 +177,16 @@ fun HackersApp(model: HackersViewModel) {
                             screen == Screen.SETTINGS -> "Settings"
                             else -> "Hackers"
                         }
-                        Column {
-                            Text(title, fontWeight = FontWeight.Bold)
-                            if (discussion == null && screen == Screen.FEED) {
+                        Column(Modifier.semantics(mergeDescendants = true) { heading() }) {
+                            Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (showBrandSubtitle) {
                                 Text(
                                     "HACKER NEWS",
                                     style = MaterialTheme.typography.labelSmall,
                                     letterSpacing = 1.4.sp,
                                     color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -198,7 +241,7 @@ fun HackersApp(model: HackersViewModel) {
                 )
             },
         ) { padding ->
-            val modifier = Modifier.fillMaxSize().padding(padding)
+            val modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
             val openStory: (Story) -> Unit = { model.openDiscussion(it.id, it) }
             val openArticle: (Story) -> Unit = { story ->
                 story.articleUrl?.let { url ->
