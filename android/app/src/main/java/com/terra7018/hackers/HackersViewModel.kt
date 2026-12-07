@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
@@ -51,6 +52,7 @@ data class Page<T, K>(
     val refreshing: Boolean = false,
     val error: Boolean = false,
     val refreshError: Boolean = false,
+    val refreshVersion: Int = 0,
 )
 
 data class DiscussionUi(
@@ -62,33 +64,50 @@ data class DiscussionUi(
     val scrollState: LazyListState = LazyListState(),
 )
 
-class HackersViewModel(private val source: NewsSource, val store: UserStore) : ViewModel() {
+class HackersViewModel(
+    private val source: NewsSource,
+    val store: UserStore,
+    private val savedState: SavedStateHandle = SavedStateHandle(),
+) : ViewModel() {
+    private data class DiscussionEntry(val id: Long, val snapshot: DiscussionUi? = null)
+
     var category by mutableStateOf(
-        store.settings.value.takeIf { it.rememberCategory }?.lastCategory ?: Category.TOP,
+        if (savedState.get<Any>("showBookmarks") == true) Category.BOOKMARKS
+        else store.settings.value.takeIf { it.rememberCategory }?.lastCategory ?: Category.TOP,
     )
         private set
     private var feeds by mutableStateOf<Map<Category, Page<Story, String>>>(emptyMap())
     val feed: Page<Story, String> get() = feeds[category] ?: Page()
     var searchResults by mutableStateOf(Page<Story, Int>())
         private set
-    var searchQuery by mutableStateOf("")
+    var searchQuery by mutableStateOf((savedState.get<Any>("searchQuery") as? String).orEmpty())
         private set
-    var newestFirst by mutableStateOf(false)
+    var newestFirst by mutableStateOf(savedState.get<Any>("newestFirst") as? Boolean ?: false)
         private set
     var discussion by mutableStateOf<DiscussionUi?>(null)
         private set
     private val feedJobs = mutableMapOf<Category, Job>()
     private var searchJob: Job? = null
     private var discussionJob: Job? = null
-    private val previousDiscussions = ArrayDeque<DiscussionUi>()
+    private val previousDiscussions = ArrayDeque<DiscussionEntry>()
 
     init {
         loadFeed()
+        if (searchQuery.isNotEmpty()) search(searchQuery)
+        (savedState.get<Any>("discussionId") as? Long)?.takeIf { it > 0 }?.let { id ->
+            (savedState.get<Any>("discussionBackStack") as? LongArray)?.forEach { previousId ->
+                if (previousId > 0) previousDiscussions.addLast(DiscussionEntry(previousId))
+            }
+            showDiscussion(id, bookmarkedStory(id))
+        }
     }
+
+    fun feedRefreshVersion(category: Category): Int = feeds[category]?.refreshVersion ?: 0
 
     fun selectCategory(selected: Category) {
         if (category == selected) return
         category = selected
+        savedState["showBookmarks"] = selected == Category.BOOKMARKS
         if (selected != Category.BOOKMARKS) store.update { it.copy(lastCategory = selected) }
         val cached = feeds[selected]
         if (selected.path != null && (cached == null || (cached.items.isEmpty() && !cached.loading))) {
@@ -116,7 +135,8 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
                 val page = source.feed(url)
                 val items = if (append) (base.items + page.stories).distinctBy(Story::id)
                 else page.stories.distinctBy(Story::id)
-                feeds = feeds + (target to Page(items, page.nextUrl))
+                val version = if (isRefresh) base.refreshVersion + 1 else base.refreshVersion
+                feeds = feeds + (target to Page(items, page.nextUrl, refreshVersion = version))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -137,6 +157,8 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
         searchJob?.cancel()
         searchQuery = query.trim()
         newestFirst = newest
+        savedState["searchQuery"] = searchQuery
+        savedState["newestFirst"] = newestFirst
         searchResults = previous.copy(loading = searchQuery.isNotEmpty(), error = false)
         if (searchQuery.isEmpty() || pageNumber == null) return
         val submittedQuery = searchQuery
@@ -161,18 +183,34 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
     fun pushDiscussion(id: Long) {
         val current = discussion
         if (current?.id == id) return
-        if (current != null) previousDiscussions.addLast(current)
+        if (current != null) previousDiscussions.addLast(DiscussionEntry(current.id, current))
         showDiscussion(id)
     }
 
     private fun showDiscussion(id: Long, story: Story? = null) {
+        saveDiscussionNavigation(id)
         discussion = DiscussionUi(id, story)
         loadDiscussion()
     }
 
+    private fun bookmarkedStory(id: Long): Story? = store.settings.value.bookmarks.firstOrNull { it.id == id }
+
+    private fun saveDiscussionNavigation(id: Long?) {
+        if (id == null) savedState.remove<Any>("discussionId")
+        else savedState["discussionId"] = id
+        if (previousDiscussions.isEmpty()) savedState.remove<Any>("discussionBackStack")
+        else savedState["discussionBackStack"] = previousDiscussions.map { it.id }.toLongArray()
+    }
+
     fun closeDiscussion() {
         discussionJob?.cancel()
-        val restored = previousDiscussions.removeLastOrNull()
+        val entry = previousDiscussions.removeLastOrNull()
+        val restored = entry?.snapshot
+        if (entry != null && restored == null) {
+            showDiscussion(entry.id, bookmarkedStory(entry.id))
+            return
+        }
+        saveDiscussionNavigation(restored?.id)
         if (restored?.comments?.loading == true) {
             discussion = restored.copy(comments = restored.comments.copy(loading = false))
             loadDiscussion(append = restored.comments.next != null)

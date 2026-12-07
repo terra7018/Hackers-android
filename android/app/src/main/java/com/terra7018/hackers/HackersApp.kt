@@ -45,9 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -63,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.launch
 
 private val light = lightColorScheme(
     primary = Color(0xFFAD3908), onPrimary = Color.White,
@@ -105,11 +104,14 @@ fun HackersApp(model: HackersViewModel) {
     val settings by model.store.settings
     var screen by rememberSaveable { mutableStateOf(Screen.FEED) }
     val discussion = model.discussion
-    val feedListStates = remember { Category.entries.associateWith { LazyListState() } }
+    val feedListStates = Category.entries.associateWith { category ->
+        key(category) {
+            remember(model.feedRefreshVersion(category)) { LazyListState() }
+        }
+    }
     val searchListState = rememberLazyListState()
     var lastSearchQuery by rememberSaveable { mutableStateOf(model.searchQuery) }
     var lastNewestFirst by rememberSaveable { mutableStateOf(model.newestFirst) }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(model.searchQuery, model.newestFirst) {
         if (model.searchQuery != lastSearchQuery || model.newestFirst != lastNewestFirst) {
             lastSearchQuery = model.searchQuery
@@ -200,11 +202,7 @@ fun HackersApp(model: HackersViewModel) {
                             }
                         } else if (screen == Screen.FEED) {
                             if (model.category != Category.BOOKMARKS) {
-                                IconButton(onClick = {
-                                    val target = model.category
-                                    scope.launch { feedListStates.getValue(target).scrollToItem(0) }
-                                    model.loadFeed()
-                                }) { Icon(Icons.Filled.Refresh, "Refresh") }
+                                IconButton(onClick = { model.loadFeed() }) { Icon(Icons.Filled.Refresh, "Refresh") }
                             }
                             IconButton(onClick = { screen = Screen.SEARCH }) { Icon(Icons.Filled.Search, "Search") }
                             IconButton(

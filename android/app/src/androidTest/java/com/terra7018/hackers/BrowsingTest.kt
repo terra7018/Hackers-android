@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
@@ -236,6 +239,109 @@ class BrowsingTest {
     }
 
     @Test
+    fun failedRefreshKeepsStoriesReadableAndRetryReplacesThem() {
+        start(failAskRefresh = true)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Refresh").performClick()
+
+        compose.onNodeWithText("Showing previously loaded stories.")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            .assertIsDisplayed()
+        compose.onNodeWithText(story.title).assertIsDisplayed().performClick()
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Retry").performClick()
+
+        compose.onNodeWithText("Updated terminal stories").assertIsDisplayed()
+        compose.onNodeWithText(story.title).assertDoesNotExist()
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+    }
+
+    @Test
+    fun aNewModelRestoresTheDiscussionAndItsSearch() {
+        val store = freshStore()
+        val source = fakeSource(distinguishSearchOrder = true)
+        val savedState = SavedStateHandle()
+        val model = compose.runOnUiThread { mutableStateOf(HackersViewModel(source, store, savedState)) }
+        compose.setContent { HackersApp(model.value) }
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Newest").performClick()
+        compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
+        compose.onNodeWithText("Search Hacker News").performImeAction()
+        compose.onNodeWithText("Newest terminal story").performClick()
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+
+        compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
+
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Newest").assertIsSelected()
+        compose.onNodeWithText("Newest terminal story").assertIsDisplayed()
+        compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
+        compose.onNodeWithText("A root comment").assertDoesNotExist()
+    }
+
+    @Test
+    fun returnsToBookmarksAfterRestoringADiscussion() {
+        val store = freshStore().apply { update { it.copy(bookmarks = listOf(story)) } }
+        val source = fakeSource()
+        val savedState = SavedStateHandle()
+        val model = compose.runOnUiThread { mutableStateOf(HackersViewModel(source, store, savedState)) }
+        compose.setContent { HackersApp(model.value) }
+        compose.onNodeWithContentDescription("Bookmarks").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+
+        compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
+
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Bookmarks").assertIsDisplayed()
+        compose.onNodeWithText(story.title).assertIsDisplayed()
+    }
+
+    @Test
+    fun restoresTheActiveDiscussionAfterFollowingOrReturningFromACommentLink() {
+        val store = freshStore()
+        val source = fakeSource(longDiscussion = true)
+        val savedState = SavedStateHandle()
+        val model = compose.runOnUiThread { mutableStateOf(HackersViewModel(source, store, savedState)) }
+        compose.setContent { HackersApp(model.value) }
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        tapLink("A root comment", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
+        tapLink("A root comment", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+
+        compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("A root comment", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Hackers").assertIsDisplayed()
+    }
+
+    @Test
+    fun retryScrollsToTopOnlyAfterReplacingTheFeed() {
+        val tail = (2L..20L).map { story.copy(id = it, title = "Story $it") }
+        start(failAskRefresh = true, feedTail = tail)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(9)
+        compose.onNodeWithText("Story 10").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        compose.onNodeWithText("Story 10").assertIsDisplayed()
+        compose.onNodeWithText("Retry").performClick()
+
+        compose.onNodeWithText("Updated terminal stories").assertIsDisplayed()
+    }
+
+    @Test
     fun autoPaginatesOnScrollPreservesScrollOnSystemBackAndCachesCategories() {
         val page1 = (1L..12L).map { i ->
             Story(i, "Top story $i", "https://example.org/$i", "example.org", "alice", 10, 5, "1 hour ago")
@@ -330,19 +436,50 @@ class BrowsingTest {
 
     private fun start(
         failFirstDiscussion: Boolean = false,
+        failAskRefresh: Boolean = false,
+        feedTail: List<Story> = emptyList(),
         longDiscussion: Boolean = false,
         interruptFirstDiscussion: Boolean = false,
         interruptFirstAppend: Boolean = false,
-    ): UserStore {
-        val feedStory = if (interruptFirstDiscussion) story.copy(articleUrl = "$HN/item?id=10") else story
-        val nextPage = "$HN/item?id=${story.id}&p=2".takeIf { interruptFirstAppend }
-        val source = object : NewsSource {
+    ): UserStore = startWith(
+        fakeSource(
+            failFirstDiscussion, failAskRefresh, feedTail,
+            longDiscussion = longDiscussion,
+            interruptFirstDiscussion = interruptFirstDiscussion,
+            interruptFirstAppend = interruptFirstAppend,
+        ),
+    )
+
+    private fun freshStore(): UserStore {
+        val preferences = compose.activity.getSharedPreferences("instrumented", 0)
+        preferences.edit().clear().commit()
+        return UserStore(preferences)
+    }
+
+    private fun fakeSource(
+        failFirstDiscussion: Boolean = false,
+        failAskRefresh: Boolean = false,
+        feedTail: List<Story> = emptyList(),
+        distinguishSearchOrder: Boolean = false,
+        longDiscussion: Boolean = false,
+        interruptFirstDiscussion: Boolean = false,
+        interruptFirstAppend: Boolean = false,
+    ): NewsSource =
+        object : NewsSource {
             private var shouldFail = failFirstDiscussion
+            private var askRequests = 0
             private var shouldSuspend = interruptFirstDiscussion
             private var shouldSuspendAppend = interruptFirstAppend
+            private val feedStory = if (interruptFirstDiscussion) story.copy(articleUrl = "$HN/item?id=10") else story
+            private val nextPage = "$HN/item?id=${story.id}&p=2".takeIf { interruptFirstAppend }
 
-            override suspend fun feed(url: String) =
-                FeedPage(if (url.endsWith("/ask")) listOf(feedStory) else emptyList(), null)
+            override suspend fun feed(url: String): FeedPage {
+                if (!url.endsWith("/ask")) return FeedPage(emptyList(), null)
+                val request = ++askRequests
+                if (failAskRefresh && request == 2) throw IOException("Offline")
+                val result = if (failAskRefresh && request > 2) feedStory.copy(title = "Updated terminal stories") else feedStory
+                return FeedPage(listOf(result) + feedTail, null)
+            }
 
             override suspend fun discussion(url: String): DiscussionPage {
                 if (shouldFail) {
@@ -392,16 +529,14 @@ class BrowsingTest {
                 )
             }
 
-            override suspend fun search(query: String, newest: Boolean, page: Int) =
-                SearchPage(if (query == "terminal") listOf(story) else emptyList(), null)
+            override suspend fun search(query: String, newest: Boolean, page: Int): SearchPage {
+                val result = if (distinguishSearchOrder && newest) story.copy(title = "Newest terminal story") else story
+                return SearchPage(if (query == "terminal") listOf(result) else emptyList(), null)
+            }
         }
-        return startWith(source)
-    }
 
     private fun startWith(source: NewsSource): UserStore {
-        val preferences = compose.activity.getSharedPreferences("instrumented", 0)
-        preferences.edit().clear().commit()
-        val store = UserStore(preferences)
+        val store = freshStore()
         val model = compose.runOnUiThread { HackersViewModel(source, store) }
         compose.setContent { HackersApp(model) }
         return store

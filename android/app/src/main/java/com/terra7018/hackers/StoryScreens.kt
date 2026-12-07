@@ -47,10 +47,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -248,11 +250,20 @@ private fun StoryList(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                "Couldn’t refresh stories.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                            }) {
+                                Text(
+                                    "Couldn’t refresh stories.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    "Showing previously loaded stories.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             TextButton(onClick = { load(false) }) { Text("Retry") }
                         }
                     }
@@ -287,7 +298,7 @@ private fun StoryList(
                             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                         }
                     }
-                    if (page.loading || page.error || page.next != null) {
+                    if (!page.refreshing && (page.loading || page.error || page.next != null)) {
                         item(key = "page-footer") {
                             Box(Modifier.widthIn(max = ReadableWidth).fillMaxWidth()) {
                                 PageFooter(page, "Load more stories") { load(true) }
