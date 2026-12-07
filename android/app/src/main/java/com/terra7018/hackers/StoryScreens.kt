@@ -175,8 +175,9 @@ private fun StoryList(
                     val info = listState.layoutInfo
                     val total = info.totalItemsCount
                     val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                    total to (total > 0 && lastVisible >= total - 4)
-                }.distinctUntilChanged().collect { (_, nearEnd) ->
+                    val nearEnd = total > 0 && lastVisible >= total - 4
+                    Triple(total, currentPage.next, nearEnd)
+                }.distinctUntilChanged().collect { (_, _, nearEnd) ->
                     val latest = currentPage
                     if (nearEnd && latest.next != null && !latest.loading && !latest.refreshing && !latest.error) {
                         currentLoad(true)
