@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Hackers</string>
+    <style name="Theme.Hackers" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#FFF8F4</item>
+    </style>
+</resources>

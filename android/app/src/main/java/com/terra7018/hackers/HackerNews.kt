@@ -1,0 +1,198 @@
+package com.terra7018.hackers
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import org.jsoup.safety.Safelist
+import java.io.IOException
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+
+const val HN = "https://news.ycombinator.com"
+
+enum class Category(val label: String, val path: String?) {
+    TOP("Top", "news"), NEW("New", "newest"), BEST("Best", "best"),
+    ASK("Ask", "ask"), SHOW("Show", "show"), JOBS("Jobs", "jobs"),
+    ACTIVE("Active", "active"), BOOKMARKS("Bookmarks", null),
+}
+
+data class Story(
+    val id: Long,
+    val title: String,
+    val articleUrl: String?,
+    val domain: String?,
+    val author: String?,
+    val score: Int?,
+    val commentCount: Int?,
+    val age: String?,
+) {
+    val discussionUrl get() = "$HN/item?id=$id"
+}
+
+data class Comment(val id: Long, val depth: Int, val author: String?, val age: String?, val bodyHtml: String)
+data class CommentRow(val comment: Comment, val replyCount: Int, val collapsed: Boolean)
+data class FeedPage(val stories: List<Story>, val nextUrl: String?)
+data class DiscussionPage(
+    val story: Story?,
+    val bodyHtml: String?,
+    val comments: List<Comment>,
+    val nextUrl: String?,
+)
+data class SearchPage(val stories: List<Story>, val nextPage: Int?)
+
+interface NewsSource {
+    suspend fun feed(url: String): FeedPage
+    suspend fun discussion(url: String): DiscussionPage
+    suspend fun search(query: String, newest: Boolean, page: Int): SearchPage
+}
+
+class HackerNews : NewsSource {
+    override suspend fun feed(url: String) = withContext(Dispatchers.IO) {
+        requireHackerNewsUrl(url)
+        parseFeed(fetch(url), url).also {
+            if (it.stories.isEmpty()) throw IOException("Hacker News did not return stories.")
+        }
+    }
+
+    override suspend fun discussion(url: String) = withContext(Dispatchers.IO) {
+        requireHackerNewsUrl(url)
+        parseDiscussion(fetch(url), url).also {
+            if (it.story == null && it.comments.isEmpty()) throw IOException("Discussion unavailable.")
+        }
+    }
+
+    override suspend fun search(query: String, newest: Boolean, page: Int) = withContext(Dispatchers.IO) {
+        val endpoint = if (newest) "search_by_date" else "search"
+        val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+        parseSearch(fetch("https://hn.algolia.com/api/v1/$endpoint?tags=story&query=$encoded&page=$page"))
+    }
+
+    private fun fetch(url: String): String = Jsoup.connect(url)
+        .userAgent("HackersAndroid/1.0")
+        .timeout(15_000)
+        .ignoreContentType(true)
+        .execute()
+        .body()
+
+    private fun requireHackerNewsUrl(url: String) {
+        require(isHackerNewsUrl(url))
+    }
+}
+
+private fun isHackerNewsUrl(url: String) = runCatching {
+    val uri = URI(url)
+    uri.scheme == "https" && uri.host == "news.ycombinator.com" &&
+        uri.userInfo == null && uri.port in setOf(-1, 443)
+}.getOrDefault(false)
+
+fun itemId(url: String): Long? = if (isHackerNewsUrl(url)) {
+    val uri = URI(url)
+    if (uri.path != "/item") null else uri.rawQuery?.split('&')
+        ?.firstOrNull { it.startsWith("id=") }?.substringAfter('=')
+        ?.toLongOrNull()?.takeIf { it > 0 }
+} else null
+
+private fun webUrl(url: String): String? = runCatching {
+    val uri = URI(url)
+    url.takeIf { !uri.host.isNullOrEmpty() && uri.scheme in setOf("http", "https") }
+}.getOrNull()
+
+private fun domainOf(url: String?): String? = url?.let { URI(it).host.removePrefix("www.") }
+private fun number(text: String?) = text?.substringBefore(' ')?.toIntOrNull()
+private fun Element.selectedText(selector: String) = selectFirst(selector)?.text()?.takeIf { it.isNotBlank() }
+
+private fun storyFrom(row: Element): Story? {
+    val id = row.id().toLongOrNull() ?: return null
+    val title = row.selectFirst(".titleline > a") ?: return null
+    val url = webUrl(title.absUrl("href"))?.takeUnless { itemId(it) == id }
+    val metadata = row.nextElementSibling()?.selectFirst(".subtext")
+    val comments = metadata?.select("a[href^=item]").orEmpty().firstOrNull {
+        it.text().endsWith("comment") || it.text().endsWith("comments") || it.text() == "discuss"
+    }
+    return Story(
+        id, title.text(), url, row.selectedText(".sitestr") ?: domainOf(url),
+        metadata?.selectedText("a[href^=user]"), number(metadata?.selectedText(".score")),
+        if (comments?.text() == "discuss") 0 else number(comments?.text()),
+        metadata?.selectedText(".age"),
+    )
+}
+
+private fun Document.nextPage() = selectFirst("a.morelink")?.absUrl("href")?.takeIf(::isHackerNewsUrl)
+
+fun parseFeed(html: String, url: String = HN): FeedPage {
+    val document = Jsoup.parse(html, url)
+    return FeedPage(document.select("tr.athing:has(.titleline)").mapNotNull(::storyFrom), document.nextPage())
+}
+
+private val textMarkup = Safelist.none()
+    .addTags("a", "p", "br", "i", "em", "b", "strong", "pre", "code", "blockquote")
+    .addAttributes("a", "href")
+    .addProtocols("a", "href", "http", "https")
+
+private fun Element.cleanedBody(): String {
+    val copy = clone()
+    copy.select(".reply").remove()
+    return Jsoup.clean(copy.html(), baseUri(), textMarkup, Document.OutputSettings().prettyPrint(false)).trim()
+}
+
+fun parseDiscussion(html: String, url: String = HN): DiscussionPage {
+    val document = Jsoup.parse(html, url)
+    val story = document.selectFirst(".fatitem tr.athing:has(.titleline)")?.let(::storyFrom)
+    val comments = document.select("tr.comtr").mapNotNull { row ->
+        val id = row.id().toLongOrNull() ?: return@mapNotNull null
+        val indent = row.selectFirst(".ind")
+        val depth = indent?.attr("indent")?.toIntOrNull()
+            ?: (indent?.selectFirst("img")?.attr("width")?.toIntOrNull() ?: 0) / 40
+        val body = row.selectFirst(".commtext") ?: row.selectFirst(".comment")
+        Comment(id, depth.coerceAtLeast(0), row.selectedText(".comhead a[href^=user]"),
+            row.selectedText(".comhead .age"), body?.cleanedBody().orEmpty())
+    }
+    val body = document.selectFirst(".fatitem .toptext")?.cleanedBody()?.takeIf { it.isNotBlank() }
+    return DiscussionPage(story, body, comments, document.nextPage())
+}
+
+private fun JsonObject.text(key: String) = get(key)?.takeIf { it.isJsonPrimitive }?.asString
+
+fun parseSearch(json: String): SearchPage {
+    val result = JsonParser.parseString(json).asJsonObject
+    val hits = result.getAsJsonArray("hits").mapNotNull {
+        val hit = it.asJsonObject
+        val id = hit.text("objectID")?.toLongOrNull() ?: return@mapNotNull null
+        val title = hit.text("title")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val url = hit.text("url")?.let(::webUrl)?.takeUnless { itemId(it) == id }
+        Story(
+            id, title, url, domainOf(url), hit.text("author"), hit.text("points")?.toIntOrNull(),
+            hit.text("num_comments")?.toIntOrNull(), hit.text("created_at")?.substringBefore('T'),
+        )
+    }
+    val next = result.get("page").asInt + 1
+    return SearchPage(hits, next.takeIf { it < result.get("nbPages").asInt })
+}
+
+fun projectComments(comments: List<Comment>, collapsed: Set<Long>): List<CommentRow> {
+    val descendants = IntArray(comments.size)
+    val parents = ArrayDeque<Int>()
+    comments.forEachIndexed { index, comment ->
+        while (parents.isNotEmpty() && comments[parents.last()].depth >= comment.depth) {
+            val parent = parents.removeLast()
+            descendants[parent] = index - parent - 1
+        }
+        parents.addLast(index)
+    }
+    for (parent in parents) descendants[parent] = comments.lastIndex - parent
+
+    return buildList {
+        var index = 0
+        while (index < comments.size) {
+            val comment = comments[index]
+            val hidden = comment.id in collapsed
+            add(CommentRow(comment, descendants[index], hidden))
+            index += if (hidden) descendants[index] + 1 else 1
+        }
+    }
+}
