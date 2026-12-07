@@ -134,6 +134,12 @@ class BrowsingTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText(story.title)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Read, dimmed"))
+
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Dim read stories").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText(story.title)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 
     private fun waitForStory(story: Story) {

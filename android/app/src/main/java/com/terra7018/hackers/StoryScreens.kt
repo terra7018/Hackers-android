@@ -187,11 +187,7 @@ private fun StoryEntry(
     Column(
         Modifier.fillMaxWidth().clickable(onClickLabel = "Open discussion", onClick = openStory)
             .semantics {
-                stateDescription = when {
-                    dimmed -> "Read, dimmed"
-                    read -> "Read"
-                    else -> "Unread"
-                }
+                if (dimRead) stateDescription = if (read) "Read, dimmed" else "Unread"
             }
             .padding(start = 20.dp, end = 20.dp, top = if (compact) 10.dp else 16.dp, bottom = 7.dp),
     ) {
