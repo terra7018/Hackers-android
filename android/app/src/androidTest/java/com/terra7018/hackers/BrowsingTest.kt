@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -62,11 +63,16 @@ class BrowsingTest {
 
     @Test
     fun searchesAsYouTypeAndCanChangeSortAndClear() {
-        start()
+        val moreResults = (10L..30L).map { story.copy(id = it, title = "More terminal results $it") }
+        start(moreSearchResults = moreResults)
         compose.onNodeWithContentDescription("Search").performClick()
         compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
         waitForStory(story)
         compose.onNodeWithText(story.title).assertIsDisplayed()
+
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(moreResults.last().title))
+        compose.onNodeWithText(moreResults.last().title).assertIsDisplayed()
+        compose.onNodeWithText(story.title).assertIsNotDisplayed()
 
         compose.onNodeWithText("Newest").performClick()
         waitForStory(newestStory)
@@ -244,6 +250,7 @@ class BrowsingTest {
         failFirstDiscussion: Boolean = false,
         initialSettings: UserSettings = UserSettings(),
         restoration: StateRestorationTester? = null,
+        moreSearchResults: List<Story> = emptyList(),
     ): UserStore {
         val source = object : NewsSource {
             private var shouldFail = failFirstDiscussion
@@ -265,7 +272,10 @@ class BrowsingTest {
             }
 
             override suspend fun search(query: String, newest: Boolean, page: Int) =
-                SearchPage(if (query == "terminal") listOf(if (newest) newestStory else story) else emptyList(), null)
+                SearchPage(
+                    if (query == "terminal") listOf(if (newest) newestStory else story) + moreSearchResults else emptyList(),
+                    null,
+                )
         }
         return startWith(source, initialSettings, restoration)
     }
