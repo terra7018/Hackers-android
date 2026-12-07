@@ -1,21 +1,32 @@
 package com.terra7018.hackers
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.IOException
@@ -39,6 +50,85 @@ class BrowsingTest {
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
         compose.onNodeWithContentDescription("Collapse thread by alice")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+    }
+
+    @Test
+    fun tappingCommentBodyCollapsesButTappingItsLinkOpensTheLinkedDiscussion() {
+        openLongDiscussion()
+        compose.onNodeWithText("A root comment", substring = true, useUnmergedTree = true)
+            .performTouchInput { click(topLeft + center / 3f) }
+        compose.onNodeWithText("A nested reply").assertDoesNotExist()
+        compose.onNodeWithText("A root comment", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Expand thread by alice").performClick()
+        compose.onNodeWithText("A nested reply").assertIsDisplayed()
+
+        tapLink("A root comment", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+    }
+
+    @Test
+    fun backFromLinkedDiscussionRestoresScrollAndCollapsedThreads() {
+        openLongDiscussion()
+        compose.onNodeWithContentDescription("Collapse thread by alice").performClick()
+        val origin = compose.onNodeWithText("Further down", substring = true, useUnmergedTree = true)
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(21)
+        origin.assertIsDisplayed()
+        val bounds = origin.fetchSemanticsNode().boundsInRoot
+
+        tapLink("Further down", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        origin.assertIsDisplayed()
+        assertEquals(bounds, origin.fetchSemanticsNode().boundsInRoot)
+
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.onNodeWithContentDescription("Expand thread by alice").assertIsDisplayed()
+        compose.onNodeWithText("A nested reply").assertDoesNotExist()
+    }
+
+    @Test
+    fun rendersPreformattedCodeAndKeepsInlineFormatting() {
+        openLongDiscussion()
+        val text = compose.onNode(hasText("first", substring = true), useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        val code = "  first()\n    second()"
+        assertTrue(text.text.contains("Before\n$code\nAfter"))
+        assertTrue(text.spanStyles.any {
+            it.item.fontFamily == FontFamily.Monospace && text.text.substring(it.start, it.end) == code
+        })
+        assertTrue(text.spanStyles.any {
+            it.item.fontStyle == FontStyle.Italic && text.text.substring(it.start, it.end) == "Before"
+        })
+        assertTrue(text.spanStyles.any {
+            it.item.fontFamily == FontFamily.Monospace && text.text.substring(it.start, it.end) == "inline()"
+        })
+        tapLink("first()", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+    }
+
+    @Test
+    fun longPressOffersCommentSharingWithoutCollapsing() {
+        openLongDiscussion()
+        compose.onNodeWithText("A root comment", substring = true, useUnmergedTree = true)
+            .performTouchInput { longClick(topLeft + center / 3f) }
+        compose.onNodeWithText("Share comment").assertIsDisplayed()
+        compose.onNodeWithText("A nested reply").assertIsDisplayed()
+    }
+
+    private fun openLongDiscussion() {
+        start(longDiscussion = true)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+    }
+
+    private fun tapLink(commentText: String, linkText: String) {
+        val comment = compose.onNodeWithText(commentText, substring = true, useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        comment.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        val offset = layout.layoutInput.text.text.indexOf(linkText)
+        assertTrue(offset >= 0)
+        comment.performTouchInput { click(layout.getBoundingBox(offset).center) }
     }
 
     @Test
@@ -164,7 +254,8 @@ class BrowsingTest {
         check(persisted.theme == ThemeMode.DARK)
         check(persisted.compact)
     }
-    private fun start(failFirstDiscussion: Boolean = false): UserStore {
+
+    private fun start(failFirstDiscussion: Boolean = false, longDiscussion: Boolean = false): UserStore {
         val source = object : NewsSource {
             private var shouldFail = failFirstDiscussion
 
@@ -175,6 +266,22 @@ class BrowsingTest {
                 if (shouldFail) {
                     shouldFail = false
                     throw IOException("Offline")
+                }
+                if (longDiscussion) {
+                    val link = "<a href=\"$HN/item?id=10\">linked discussion</a>"
+                    val comments = if (itemId(url) == 10L) {
+                        listOf(Comment(10, 0, "carol", "now", "Linked discussion body"))
+                    } else {
+                        listOf(
+                            Comment(2, 0, "alice", "now", "A root comment with a $link"),
+                            Comment(3, 1, "bob", "now", "A nested reply"),
+                            Comment(4, 0, "carol", "now",
+                                "<i>Before</i><pre><code>  first()\n    second()</code></pre>After <code>inline()</code> $link"),
+                        ) + (20L..60L).map { id ->
+                            Comment(id, 0, "carol", "now", if (id == 38L) "Further down is a $link" else "Comment $id")
+                        }
+                    }
+                    return DiscussionPage(story.takeIf { itemId(url) == it.id }, null, comments, null)
                 }
                 return DiscussionPage(
                     story, null, listOf(

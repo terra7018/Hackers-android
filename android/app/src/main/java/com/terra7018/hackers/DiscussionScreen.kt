@@ -1,7 +1,9 @@
 package com.terra7018.hackers
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,29 +16,35 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 private val DiscussionWidth = 760.dp
@@ -49,6 +57,7 @@ fun DiscussionScreen(
     openArticle: (Story) -> Unit,
     openUrl: (String) -> Unit,
     openOnHackerNews: () -> Unit,
+    shareComment: (Long) -> Unit,
     toggleThread: (Long) -> Unit,
     load: (Boolean) -> Unit,
 ) {
@@ -59,6 +68,7 @@ fun DiscussionScreen(
     key(discussion.id) {
         LazyColumn(
             modifier,
+            state = discussion.scrollState,
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -95,7 +105,7 @@ fun DiscussionScreen(
             }
             items(rows, key = { it.comment.id }) { row ->
                 Box(Modifier.widthIn(max = DiscussionWidth).fillMaxWidth()) {
-                    CommentEntry(row, openUrl) { toggleThread(row.comment.id) }
+                    CommentEntry(row, openUrl, { shareComment(row.comment.id) }) { toggleThread(row.comment.id) }
                 }
             }
             if (rows.isEmpty()) {
@@ -119,52 +129,79 @@ fun DiscussionScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun CommentEntry(row: CommentRow, openUrl: (String) -> Unit, toggle: () -> Unit) {
+private fun CommentEntry(row: CommentRow, openUrl: (String) -> Unit, share: () -> Unit, toggle: () -> Unit) {
     val comment = row.comment
     val author = comment.author ?: "unknown"
     val shape = MaterialTheme.shapes.medium
-    val outline = if (comment.depth == 0) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer
-    val largeFont = LocalDensity.current.fontScale >= 1.5f
-    val indentStep = if (largeFont) 8 else 12
-    val maxDepth = if (largeFont) 5 else 6
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(start = (comment.depth.coerceAtMost(maxDepth) * indentStep).dp)
-            .border(BorderStroke(1.dp, outline), shape),
-        color = MaterialTheme.colorScheme.surface,
-        shape = shape,
+    val depth = comment.depth.coerceIn(0, 5)
+    val indentStep = if (LocalDensity.current.fontScale >= 1.5f) 8 else 12
+    val railColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+    val outline = MaterialTheme.colorScheme.surfaceVariant
+    var menuOpen by remember { mutableStateOf(false) }
+    Box(
+        Modifier.fillMaxWidth().drawBehind {
+            repeat(depth) { level ->
+                val inset = (3 + indentStep * level).dp.toPx()
+                val x = if (layoutDirection == LayoutDirection.Ltr) inset else size.width - inset
+                drawLine(railColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+            }
+        }.padding(start = (depth * indentStep).dp),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.Center,
+        Surface(
+            modifier = Modifier.fillMaxWidth().border(BorderStroke(1.dp, outline), shape),
+            color = MaterialTheme.colorScheme.surface,
+            shape = shape,
+        ) {
+            Column(
+                Modifier.combinedClickable(
+                    onClickLabel = if (row.collapsed) "Expand comment" else "Collapse comment",
+                    onLongClickLabel = "Comment options",
+                    onLongClick = { menuOpen = true },
+                    onClick = toggle,
+                ).padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                Text(
-                    listOfNotNull(author, comment.age).joinToString(" · "),
-                    modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (row.replyCount > 0) {
-                    TextButton(
-                        onClick = toggle,
-                        modifier = Modifier.align(Alignment.CenterVertically).semantics {
-                            contentDescription = if (row.collapsed) "Expand thread by $author" else "Collapse thread by $author"
-                            if (row.collapsed) {
-                                stateDescription = if (row.replyCount == 1) "1 reply hidden" else "${row.replyCount} replies hidden"
-                            }
-                        },
-                    ) {
-                        Text(
-                            if (row.collapsed) "Show ${row.replyCount}" else "Hide replies",
-                            Modifier.clearAndSetSemantics {},
-                        )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        listOfNotNull(author, comment.age).joinToString(" · "),
+                        modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (row.replyCount > 0 || row.collapsed) {
+                        TextButton(
+                            onClick = toggle,
+                            modifier = Modifier.align(Alignment.CenterVertically).semantics {
+                                contentDescription = if (row.collapsed) "Expand thread by $author" else "Collapse thread by $author"
+                                if (row.collapsed && row.replyCount > 0) {
+                                    stateDescription = if (row.replyCount == 1) "1 reply hidden" else "${row.replyCount} replies hidden"
+                                }
+                            },
+                        ) {
+                            Text(
+                                when {
+                                    !row.collapsed -> "Hide replies"
+                                    row.replyCount > 0 -> "Show ${row.replyCount}"
+                                    else -> "Show comment"
+                                },
+                                Modifier.clearAndSetSemantics {},
+                            )
+                        }
                     }
                 }
+                if (!row.collapsed) FormattedBody(comment.bodyHtml.ifBlank { "[unavailable]" }, openUrl)
             }
-            FormattedBody(comment.bodyHtml.ifBlank { "[unavailable]" }, openUrl)
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(text = { Text("Share comment") }, onClick = {
+                menuOpen = false
+                share()
+            })
         }
     }
 }
@@ -173,7 +210,7 @@ private fun CommentEntry(row: CommentRow, openUrl: (String) -> Unit, toggle: () 
 private fun FormattedBody(html: String, openUrl: (String) -> Unit) {
     val linkColor = MaterialTheme.colorScheme.primary
     val formatted = remember(html, linkColor, openUrl) {
-        AnnotatedString.fromHtml(
+        formatBodyHtml(
             html,
             linkStyles = TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
             linkInteractionListener = { link -> if (link is LinkAnnotation.Url) openUrl(link.url) },
