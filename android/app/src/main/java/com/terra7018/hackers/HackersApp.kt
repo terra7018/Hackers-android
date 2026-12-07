@@ -208,11 +208,15 @@ private fun Context.openWeb(url: String, external: Boolean) {
     } else CustomTabsIntent.Builder().setShowTitle(true).build().intent.apply { data = uri }
     try {
         val target = customTabsBrowser ?: defaultBrowser
-        val launchIntent = if (target != null) browserIntent.setPackage(target)
-        else Intent.createChooser(browserIntent, null).putExtra(
-            Intent.EXTRA_EXCLUDE_COMPONENTS,
-            arrayOf(ComponentName(this, MainActivity::class.java)),
-        )
+        val launchIntent = when {
+            target != null -> browserIntent.setPackage(target)
+            uri.scheme == "https" && uri.host == "news.ycombinator.com" && uri.path == "/item" ->
+                Intent.createChooser(browserIntent, null).putExtra(
+                    Intent.EXTRA_EXCLUDE_COMPONENTS,
+                    arrayOf(ComponentName(this, MainActivity::class.java)),
+                )
+            else -> browserIntent
+        }
         startActivity(launchIntent)
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(this, "No browser is available.", Toast.LENGTH_SHORT).show()
