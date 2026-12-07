@@ -24,6 +24,8 @@ CSP = (
 
 
 class HackersHandler(BaseHTTPRequestHandler):
+    timeout = 30
+
     def do_GET(self):
         self.serve_file(include_body=True)
 
