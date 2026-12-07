@@ -4,11 +4,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.SavedStateHandle
 import org.junit.Rule
@@ -84,7 +86,7 @@ class BrowsingTest {
     @Test
     fun aNewModelRestoresTheDiscussionAndItsSearch() {
         val store = freshStore()
-        val source = fakeSource()
+        val source = fakeSource(distinguishSearchOrder = true)
         val savedState = SavedStateHandle()
         val model = compose.runOnUiThread { mutableStateOf(HackersViewModel(source, store, savedState)) }
         compose.setContent { HackersApp(model.value) }
@@ -92,7 +94,7 @@ class BrowsingTest {
         compose.onNodeWithText("Newest").performClick()
         compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
         compose.onNodeWithText("Search Hacker News").performImeAction()
-        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("Newest terminal story").performClick()
         compose.onNodeWithText("A root comment").assertIsDisplayed()
 
         compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
@@ -100,14 +102,52 @@ class BrowsingTest {
         compose.onNodeWithText("A root comment").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Newest").assertIsSelected()
-        compose.onNodeWithText(story.title).assertIsDisplayed()
+        compose.onNodeWithText("Newest terminal story").assertIsDisplayed()
         compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
         compose.onNodeWithText("A root comment").assertDoesNotExist()
     }
 
-    private fun start(failFirstDiscussion: Boolean = false, failAskRefresh: Boolean = false): UserStore {
+    @Test
+    fun returnsToBookmarksAfterRestoringADiscussion() {
+        val store = freshStore().apply { update { it.copy(bookmarks = listOf(story)) } }
+        val source = fakeSource()
+        val savedState = SavedStateHandle()
+        val model = compose.runOnUiThread { mutableStateOf(HackersViewModel(source, store, savedState)) }
+        compose.setContent { HackersApp(model.value) }
+        compose.onNodeWithContentDescription("Bookmarks").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+
+        compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
+
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Bookmarks").assertIsDisplayed()
+        compose.onNodeWithText(story.title).assertIsDisplayed()
+    }
+
+    @Test
+    fun retryScrollsToTopOnlyAfterReplacingTheFeed() {
+        val tail = (2L..20L).map { story.copy(id = it, title = "Story $it") }
+        start(failAskRefresh = true, feedTail = tail)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(9)
+        compose.onNodeWithText("Story 10").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        compose.onNodeWithText("Story 10").assertIsDisplayed()
+        compose.onNodeWithText("Retry").performClick()
+
+        compose.onNodeWithText("Updated terminal stories").assertIsDisplayed()
+    }
+
+    private fun start(
+        failFirstDiscussion: Boolean = false,
+        failAskRefresh: Boolean = false,
+        feedTail: List<Story> = emptyList(),
+    ): UserStore {
         val store = freshStore()
-        val source = fakeSource(failFirstDiscussion, failAskRefresh)
+        val source = fakeSource(failFirstDiscussion, failAskRefresh, feedTail)
         val model = compose.runOnUiThread { HackersViewModel(source, store) }
         compose.setContent { HackersApp(model) }
         return store
@@ -119,7 +159,12 @@ class BrowsingTest {
         return UserStore(preferences)
     }
 
-    private fun fakeSource(failFirstDiscussion: Boolean = false, failAskRefresh: Boolean = false): NewsSource =
+    private fun fakeSource(
+        failFirstDiscussion: Boolean = false,
+        failAskRefresh: Boolean = false,
+        feedTail: List<Story> = emptyList(),
+        distinguishSearchOrder: Boolean = false,
+    ): NewsSource =
         object : NewsSource {
             private var shouldFail = failFirstDiscussion
             private var askRequests = 0
@@ -129,7 +174,7 @@ class BrowsingTest {
                 val request = ++askRequests
                 if (failAskRefresh && request == 2) throw IOException("Offline")
                 val result = if (failAskRefresh && request > 2) story.copy(title = "Updated terminal stories") else story
-                return FeedPage(listOf(result), null)
+                return FeedPage(listOf(result) + feedTail, null)
             }
 
             override suspend fun discussion(url: String): DiscussionPage {
@@ -145,7 +190,9 @@ class BrowsingTest {
                 )
             }
 
-            override suspend fun search(query: String, newest: Boolean, page: Int) =
-                SearchPage(if (query == "terminal") listOf(story) else emptyList(), null)
+            override suspend fun search(query: String, newest: Boolean, page: Int): SearchPage {
+                val result = if (distinguishSearchOrder && newest) story.copy(title = "Newest terminal story") else story
+                return SearchPage(if (query == "terminal") listOf(result) else emptyList(), null)
+            }
         }
 }
