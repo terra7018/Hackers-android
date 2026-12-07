@@ -3,8 +3,15 @@ package com.terra7018.hackers
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -36,6 +43,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
@@ -252,6 +261,31 @@ class BrowsingTest {
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.onNodeWithText("Search Hacker News stories by keyword.").assertIsDisplayed()
         compose.onNodeWithText(newestStory.title).assertDoesNotExist()
+    }
+
+    @Test
+    fun compactLandscapeKeepsSortTappableWhileEditingAtLargeFont() {
+        val store = freshStore()
+        val model = compose.runOnUiThread { HackersViewModel(fakeSource(), store) }
+        compose.setContent {
+            val landscape = Configuration(LocalConfiguration.current).apply {
+                orientation = Configuration.ORIENTATION_LANDSCAPE
+                screenHeightDp = 390
+                fontScale = 2f
+            }
+            CompositionLocalProvider(
+                LocalConfiguration provides landscape,
+                LocalDensity provides Density(LocalDensity.current.density, landscape.fontScale),
+            ) {
+                Box(Modifier.height(116.dp)) { HackersApp(model) }
+            }
+        }
+
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search Hacker News").assertIsFocused().performTextInput("terminal")
+        compose.onNodeWithText("Newest").assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithText("Newest").assertIsSelected()
+        compose.onNodeWithText("terminal").assertIsFocused()
     }
 
     @Test

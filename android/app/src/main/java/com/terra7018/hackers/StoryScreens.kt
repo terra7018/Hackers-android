@@ -135,6 +135,7 @@ fun SearchScreen(
     openArticle: (Story) -> Unit,
     autoFocus: Boolean,
     onSearchFocusChanged: (Boolean) -> Unit,
+    showSortInHeader: Boolean,
 ) {
     val query = model.searchQuery.trim()
     val focus = LocalFocusManager.current
@@ -182,19 +183,7 @@ fun SearchScreen(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             )
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(false to "Popular", true to "Newest").forEach { (newest, label) ->
-                    FilterChip(
-                        selected = newest == model.newestFirst,
-                        onClick = { model.updateSearchSort(newest) },
-                        label = { Text(label) },
-                        modifier = Modifier.semantics { role = Role.RadioButton },
-                    )
-                }
-            }
+            if (showSortInHeader) SearchSortOptions(model.newestFirst, model::updateSearchSort)
         }
     }
     Column(modifier.imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -212,6 +201,23 @@ fun SearchScreen(
             header = if (scrollHeader) header else null,
             paginationKey = query to model.newestFirst,
         )
+    }
+}
+
+@Composable
+internal fun SearchSortOptions(newestFirst: Boolean, updateSort: (Boolean) -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(false to "Popular", true to "Newest").forEach { (newest, label) ->
+            FilterChip(
+                selected = newest == newestFirst,
+                onClick = { updateSort(newest) },
+                label = { Text(label) },
+                modifier = Modifier.semantics { role = Role.RadioButton },
+            )
+        }
     }
 }
 

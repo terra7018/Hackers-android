@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -158,12 +157,11 @@ fun HackersApp(model: HackersViewModel) {
         val fontScale = density.fontScale
         val configuration = LocalConfiguration.current
         val showBrandSubtitle = discussion == null && screen == Screen.FEED
-        val shortSearchWithKeyboard = discussion == null && screen == Screen.SEARCH && fontScale >= 1.4f &&
-            configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 480 &&
-            WindowInsets.ime.getBottom(density) > 0
+        val compactSearch = discussion == null && screen == Screen.SEARCH &&
+            configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 480
         val topBarHeight = when {
             showBrandSubtitle && fontScale > 1.15f -> (64f * fontScale.coerceAtMost(1.75f)).dp
-            shortSearchWithKeyboard -> 48.dp
+            compactSearch -> 48.dp
             else -> TopAppBarDefaults.TopAppBarExpandedHeight
         }
         Scaffold(
@@ -216,6 +214,8 @@ fun HackersApp(model: HackersViewModel) {
                             IconButton(onClick = { context.share("$HN/item?id=${discussion.id}") }) {
                                 Icon(Icons.Filled.Share, "Share discussion")
                             }
+                        } else if (compactSearch) {
+                            SearchSortOptions(model.newestFirst, model::updateSearchSort)
                         } else if (screen == Screen.FEED) {
                             if (model.category != Category.BOOKMARKS) {
                                 IconButton(onClick = { model.loadFeed() }) { Icon(Icons.Filled.Refresh, "Refresh") }
@@ -264,6 +264,7 @@ fun HackersApp(model: HackersViewModel) {
                     model, settings, searchListState, modifier, openStory, openArticle,
                     autoFocus = searchFieldFocused,
                     onSearchFocusChanged = { searchFieldFocused = it },
+                    showSortInHeader = !compactSearch,
                 )
                 else -> FeedScreen(model, settings, feedListStates, modifier, openStory, openArticle)
             }
