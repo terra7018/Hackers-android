@@ -1,25 +1,42 @@
 package com.terra7018.hackers
 
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.SavedStateHandle
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.awaitCancellation
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.IOException
@@ -43,6 +60,151 @@ class BrowsingTest {
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
         compose.onNodeWithContentDescription("Collapse thread by alice")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+    }
+
+    @Test
+    fun tappingCommentBodyCollapsesButTappingItsLinkOpensTheLinkedDiscussion() {
+        openLongDiscussion()
+        compose.onNodeWithText("A root comment", substring = true, useUnmergedTree = true)
+            .performTouchInput { click(topLeft + center / 3f) }
+        compose.onNodeWithText("A nested reply").assertDoesNotExist()
+        compose.onNodeWithText("A root comment", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Expand thread by alice").performClick()
+        compose.onNodeWithText("A nested reply").assertIsDisplayed()
+
+        tapLink("A root comment", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+    }
+
+    @Test
+    fun backFromLinkedDiscussionRestoresScrollAndCollapsedThreads() {
+        openLongDiscussion()
+        compose.onNodeWithContentDescription("Collapse thread by alice").performClick()
+        val origin = compose.onNodeWithText("Further down", substring = true, useUnmergedTree = true)
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(21)
+        origin.assertIsDisplayed()
+        val bounds = origin.fetchSemanticsNode().boundsInRoot
+
+        tapLink("Further down", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        origin.assertIsDisplayed()
+        assertEquals(bounds, origin.fetchSemanticsNode().boundsInRoot)
+
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.onNodeWithContentDescription("Expand thread by alice").assertIsDisplayed()
+        compose.onNodeWithText("A nested reply").assertDoesNotExist()
+    }
+
+    @Test
+    fun backFromHackerNewsArticleRestartsTheOriginalDiscussionLoad() {
+        start(longDiscussion = true, interruptFirstDiscussion = true)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("Read article").performClick()
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("A nested reply").assertIsDisplayed()
+    }
+
+    @Test
+    fun backFromCommentLinkResumesPendingPageWithoutExpandingCollapsedThreads() {
+        start(interruptFirstAppend = true)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        val list = compose.onNode(hasScrollToIndexAction())
+        val collapse = hasContentDescription("Collapse thread by alice")
+        val loadMore = hasText("Load more comments")
+        list.performScrollToNode(collapse)
+        compose.onNode(collapse).performClick()
+        list.performScrollToNode(loadMore)
+        compose.onNode(loadMore).performClick()
+        compose.onNodeWithText("Load more comments").assertDoesNotExist()
+        compose.onNodeWithText("A comment from page two").assertDoesNotExist()
+
+        list.performScrollToNode(hasText("Follow the", substring = true))
+        tapLink("Follow the", "linked discussion")
+        val linkedBody = hasText("Linked discussion body")
+        list.performScrollToNode(linkedBody)
+        compose.onNode(linkedBody).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        val pageTwo = hasText("A comment from page two")
+        val expand = hasContentDescription("Expand thread by alice")
+        list.performScrollToNode(pageTwo)
+        compose.onNode(pageTwo).assertIsDisplayed()
+        list.performScrollToNode(expand)
+        compose.onNode(expand).assertIsDisplayed()
+        compose.onNodeWithText("A nested reply").assertDoesNotExist()
+    }
+
+    @Test
+    fun rendersPreformattedCodeAndKeepsInlineFormatting() {
+        openLongDiscussion()
+        val text = compose.onNode(hasText("first", substring = true), useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        val code = "  first()\n    second()"
+        assertTrue(text.text.contains("Before\n$code\nAfter"))
+        assertTrue(text.spanStyles.any {
+            it.item.fontFamily == FontFamily.Monospace && text.text.substring(it.start, it.end) == code
+        })
+        assertTrue(text.spanStyles.any {
+            it.item.fontStyle == FontStyle.Italic && text.text.substring(it.start, it.end) == "Before"
+        })
+        assertTrue(text.spanStyles.any {
+            it.item.fontFamily == FontFamily.Monospace && text.text.substring(it.start, it.end) == "inline()"
+        })
+        tapLink("first()", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+    }
+
+    @Test
+    fun longPressOffersCommentSharingWithoutCollapsing() {
+        openLongDiscussion()
+        compose.onNodeWithText("A root comment", substring = true, useUnmergedTree = true)
+            .performTouchInput { longClick(topLeft + center / 3f) }
+        compose.onNodeWithText("Share comment").assertIsDisplayed()
+        compose.onNodeWithText("A nested reply").assertIsDisplayed()
+
+        var chooser: Intent? = null
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_CHOOSER) return null
+                chooser = intent
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
+        }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.addMonitor(monitor)
+        try {
+            compose.onNodeWithText("Share comment").performClick()
+            val shared = compose.runOnIdle {
+                checkNotNull(IntentCompat.getParcelableExtra(
+                    checkNotNull(chooser), Intent.EXTRA_INTENT, Intent::class.java,
+                ))
+            }
+            assertEquals(Intent.ACTION_SEND, shared.action)
+            assertEquals("text/plain", shared.type)
+            assertEquals("https://news.ycombinator.com/item?id=2", shared.getStringExtra(Intent.EXTRA_TEXT))
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    private fun openLongDiscussion() {
+        start(longDiscussion = true)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+    }
+
+    private fun tapLink(commentText: String, linkText: String) {
+        val comment = compose.onNodeWithText(commentText, substring = true, useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        comment.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        val offset = layout.layoutInput.text.text.indexOf(linkText)
+        assertTrue(offset >= 0)
+        comment.performTouchInput { click(layout.getBoundingBox(offset).center) }
     }
 
     @Test
@@ -137,6 +299,27 @@ class BrowsingTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Bookmarks").assertIsDisplayed()
         compose.onNodeWithText(story.title).assertIsDisplayed()
+    }
+
+    @Test
+    fun restoresTheActiveDiscussionAfterFollowingOrReturningFromACommentLink() {
+        val store = freshStore()
+        val source = fakeSource(longDiscussion = true)
+        val savedState = SavedStateHandle()
+        val model = compose.runOnUiThread { mutableStateOf(HackersViewModel(source, store, savedState)) }
+        compose.setContent { HackersApp(model.value) }
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        tapLink("A root comment", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
+        tapLink("A root comment", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+
+        compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
     }
 
     @Test
@@ -251,7 +434,17 @@ class BrowsingTest {
         failFirstDiscussion: Boolean = false,
         failAskRefresh: Boolean = false,
         feedTail: List<Story> = emptyList(),
-    ): UserStore = startWith(fakeSource(failFirstDiscussion, failAskRefresh, feedTail))
+        longDiscussion: Boolean = false,
+        interruptFirstDiscussion: Boolean = false,
+        interruptFirstAppend: Boolean = false,
+    ): UserStore = startWith(
+        fakeSource(
+            failFirstDiscussion, failAskRefresh, feedTail,
+            longDiscussion = longDiscussion,
+            interruptFirstDiscussion = interruptFirstDiscussion,
+            interruptFirstAppend = interruptFirstAppend,
+        ),
+    )
 
     private fun freshStore(): UserStore {
         val preferences = compose.activity.getSharedPreferences("instrumented", 0)
@@ -264,16 +457,23 @@ class BrowsingTest {
         failAskRefresh: Boolean = false,
         feedTail: List<Story> = emptyList(),
         distinguishSearchOrder: Boolean = false,
+        longDiscussion: Boolean = false,
+        interruptFirstDiscussion: Boolean = false,
+        interruptFirstAppend: Boolean = false,
     ): NewsSource =
         object : NewsSource {
             private var shouldFail = failFirstDiscussion
             private var askRequests = 0
+            private var shouldSuspend = interruptFirstDiscussion
+            private var shouldSuspendAppend = interruptFirstAppend
+            private val feedStory = if (interruptFirstDiscussion) story.copy(articleUrl = "$HN/item?id=10") else story
+            private val nextPage = "$HN/item?id=${story.id}&p=2".takeIf { interruptFirstAppend }
 
             override suspend fun feed(url: String): FeedPage {
                 if (!url.endsWith("/ask")) return FeedPage(emptyList(), null)
                 val request = ++askRequests
                 if (failAskRefresh && request == 2) throw IOException("Offline")
-                val result = if (failAskRefresh && request > 2) story.copy(title = "Updated terminal stories") else story
+                val result = if (failAskRefresh && request > 2) feedStory.copy(title = "Updated terminal stories") else feedStory
                 return FeedPage(listOf(result) + feedTail, null)
             }
 
@@ -281,6 +481,41 @@ class BrowsingTest {
                 if (shouldFail) {
                     shouldFail = false
                     throw IOException("Offline")
+                }
+                if (itemId(url) == story.id && shouldSuspend) {
+                    shouldSuspend = false
+                    awaitCancellation()
+                }
+                if (url == nextPage) {
+                    if (shouldSuspendAppend) {
+                        shouldSuspendAppend = false
+                        awaitCancellation()
+                    }
+                    return DiscussionPage(null, null,
+                        listOf(Comment(5, 0, "carol", "now", "A comment from page two")), null)
+                }
+                if (longDiscussion || interruptFirstAppend) {
+                    val link = "<a href=\"$HN/item?id=10\">linked discussion</a>"
+                    val comments = if (itemId(url) == 10L) {
+                        listOf(Comment(10, 0, "carol", "now", "Linked discussion body"))
+                    } else if (interruptFirstAppend) {
+                        listOf(
+                            Comment(2, 0, "alice", "now", "A root comment"),
+                            Comment(3, 1, "bob", "now", "A nested reply"),
+                            Comment(4, 0, "carol", "now", "Follow the $link"),
+                        )
+                    } else {
+                        listOf(
+                            Comment(2, 0, "alice", "now", "A root comment with a $link"),
+                            Comment(3, 1, "bob", "now", "A nested reply"),
+                            Comment(4, 0, "carol", "now",
+                                "<i>Before</i><pre><code>  first()\n    second()</code></pre>After <code>inline()</code> $link"),
+                        ) + (20L..60L).map { id ->
+                            Comment(id, 0, "carol", "now", if (id == 38L) "Further down is a $link" else "Comment $id")
+                        }
+                    }
+                    val origin = story.takeIf { itemId(url) == it.id }
+                    return DiscussionPage(origin, null, comments, nextPage.takeIf { origin != null })
                 }
                 return DiscussionPage(
                     story, null, listOf(

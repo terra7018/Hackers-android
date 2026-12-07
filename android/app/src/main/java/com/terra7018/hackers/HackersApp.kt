@@ -124,10 +124,12 @@ fun HackersApp(model: HackersViewModel) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
     }
-    val openUrl: (String) -> Unit = { url ->
-        val id = itemId(url)
-        if (id != null && id != model.discussion?.id) model.openDiscussion(id)
-        else context.openWeb(url, settings.externalBrowser, useDark)
+    val openUrl: (String) -> Unit = remember(context, model, settings.externalBrowser, useDark) {
+        { url ->
+            val id = itemId(url)
+            if (id != null && id != model.discussion?.id) model.pushDiscussion(id)
+            else context.openWeb(url, settings.externalBrowser, useDark)
+        }
     }
     val back: () -> Unit = {
         if (model.discussion != null) model.closeDiscussion() else screen = Screen.FEED
@@ -230,7 +232,7 @@ fun HackersApp(model: HackersViewModel) {
                 story.articleUrl?.let { url ->
                     model.markRead(story.id)
                     val id = itemId(url)
-                    if (id != null && id != model.discussion?.id) model.openDiscussion(id)
+                    if (id != null && id != model.discussion?.id) model.pushDiscussion(id)
                     else context.openWeb(url, settings.externalBrowser, useDark, story.discussionUrl)
                 }
             }
@@ -238,6 +240,7 @@ fun HackersApp(model: HackersViewModel) {
                 discussion != null -> DiscussionScreen(
                     discussion, modifier, openArticle, openUrl,
                     openOnHackerNews = { context.openWeb("$HN/item?id=${discussion.id}", settings.externalBrowser, useDark) },
+                    shareComment = { id -> context.share("$HN/item?id=$id") },
                     toggleThread = model::toggleThread,
                     load = model::loadDiscussion,
                 )
