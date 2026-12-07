@@ -85,6 +85,7 @@ fun HackersApp(model: HackersViewModel) {
     val discussion = model.discussion
     val feedListStates = remember { Category.entries.associateWith { LazyListState() } }
     val searchListState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     LaunchedEffect(model.searchQuery, model.newestFirst) {
         searchListState.scrollToItem(0)
     }
@@ -157,7 +158,11 @@ fun HackersApp(model: HackersViewModel) {
                             }
                         } else if (screen == Screen.FEED) {
                             if (model.category != Category.BOOKMARKS) {
-                                IconButton(onClick = { model.loadFeed() }) { Icon(Icons.Filled.Refresh, "Refresh") }
+                                IconButton(onClick = {
+                                    val target = model.category
+                                    scope.launch { feedListStates.getValue(target).scrollToItem(0) }
+                                    model.loadFeed()
+                                }) { Icon(Icons.Filled.Refresh, "Refresh") }
                             }
                             IconButton(onClick = { screen = Screen.SEARCH }) { Icon(Icons.Filled.Search, "Search") }
                             IconButton(
