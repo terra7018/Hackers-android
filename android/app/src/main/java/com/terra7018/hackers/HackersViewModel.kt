@@ -14,7 +14,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
-enum class FeedRefresh { IDLE, LOADING, FAILED }
 
 data class UserSettings(
     val bookmarks: List<Story> = emptyList(),
@@ -49,7 +48,10 @@ data class Page<T, K>(
     val items: List<T> = emptyList(),
     val next: K? = null,
     val loading: Boolean = false,
+    val refreshing: Boolean = false,
     val error: Boolean = false,
+    val refreshError: Boolean = false,
+    val refreshVersion: Int = 0,
 )
 
 data class DiscussionUi(
@@ -70,12 +72,8 @@ class HackersViewModel(
         else store.settings.value.takeIf { it.rememberCategory }?.lastCategory ?: Category.TOP,
     )
         private set
-    var feed by mutableStateOf(Page<Story, String>())
-        private set
-    var feedRefresh by mutableStateOf(FeedRefresh.IDLE)
-        private set
-    var feedRefreshVersion by mutableStateOf(0)
-        private set
+    private var feeds by mutableStateOf<Map<Category, Page<Story, String>>>(emptyMap())
+    val feed: Page<Story, String> get() = feeds[category] ?: Page()
     var searchResults by mutableStateOf(Page<Story, Int>())
         private set
     var searchQuery by mutableStateOf((savedState.get<Any>("searchQuery") as? String).orEmpty())
@@ -84,7 +82,7 @@ class HackersViewModel(
         private set
     var discussion by mutableStateOf<DiscussionUi?>(null)
         private set
-    private var feedJob: Job? = null
+    private val feedJobs = mutableMapOf<Category, Job>()
     private var searchJob: Job? = null
     private var discussionJob: Job? = null
 
@@ -96,38 +94,50 @@ class HackersViewModel(
         }
     }
 
+    fun feedRefreshVersion(category: Category): Int = feeds[category]?.refreshVersion ?: 0
+
     fun selectCategory(selected: Category) {
         if (category == selected) return
         category = selected
         savedState["showBookmarks"] = selected == Category.BOOKMARKS
         if (selected != Category.BOOKMARKS) store.update { it.copy(lastCategory = selected) }
-        feed = Page()
-        loadFeed()
+        val cached = feeds[selected]
+        if (selected.path != null && (cached == null || (cached.items.isEmpty() && !cached.loading))) {
+            loadFeed()
+        }
     }
 
     fun loadFeed(append: Boolean = false) {
-        val refresh = !append && feed.items.isNotEmpty()
-        val previous = if (append || refresh) feed else Page()
-        val url = if (append) previous.next else category.path?.let { "$HN/$it" }
-        if (append && (url == null || feed.loading || feedRefresh == FeedRefresh.LOADING)) return
-        feedJob?.cancel()
-        if (!append) feedRefresh = if (refresh) FeedRefresh.LOADING else FeedRefresh.IDLE
-        feed = previous.copy(loading = !refresh && url != null, error = false)
+        val target = category
+        val existing = feeds[target] ?: Page()
+        val url = if (append) existing.next else target.path?.let { "$HN/$it" }
         if (url == null) return
-        feedJob = viewModelScope.launch {
+        if (append && (existing.loading || existing.refreshing)) return
+        val isRefresh = !append && existing.items.isNotEmpty()
+        val base = if (append || isRefresh) existing else Page()
+        feedJobs[target]?.cancel()
+        feeds = feeds + (target to base.copy(
+            loading = !isRefresh,
+            refreshing = isRefresh,
+            error = false,
+            refreshError = false,
+        ))
+        feedJobs[target] = viewModelScope.launch {
             try {
                 val page = source.feed(url)
-                val stories = if (append) previous.items + page.stories else page.stories
-                feed = Page(stories.distinctBy(Story::id), page.nextUrl)
-                if (refresh) {
-                    feedRefresh = FeedRefresh.IDLE
-                    feedRefreshVersion++
-                }
+                val items = if (append) (base.items + page.stories).distinctBy(Story::id)
+                else page.stories.distinctBy(Story::id)
+                val version = if (isRefresh) base.refreshVersion + 1 else base.refreshVersion
+                feeds = feeds + (target to Page(items, page.nextUrl, refreshVersion = version))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                if (refresh) feedRefresh = FeedRefresh.FAILED
-                else feed = previous.copy(loading = false, error = true)
+                feeds = feeds + (target to base.copy(
+                    loading = false,
+                    refreshing = false,
+                    error = !isRefresh,
+                    refreshError = isRefresh,
+                ))
             }
         }
     }

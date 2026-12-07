@@ -1,6 +1,7 @@
 package com.terra7018.hackers
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -9,12 +10,15 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
@@ -34,13 +38,17 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -51,6 +59,7 @@ import androidx.core.view.WindowCompat
 private val light = lightColorScheme(
     primary = Color(0xFFAD3908), onPrimary = Color.White,
     primaryContainer = Color(0xFFFFDBC9), onPrimaryContainer = Color(0xFF662100),
+    secondaryContainer = Color(0xFFFFDBC9), onSecondaryContainer = Color(0xFF662100),
     background = Color(0xFFFFF8F4), onBackground = Color(0xFF251A15),
     surface = Color(0xFFFFF8F4), onSurface = Color(0xFF251A15),
     surfaceVariant = Color(0xFFF6E8E0), onSurfaceVariant = Color(0xFF604D44),
@@ -58,6 +67,7 @@ private val light = lightColorScheme(
 private val dark = darkColorScheme(
     primary = Color(0xFFFFB693), onPrimary = Color(0xFF5E1900),
     primaryContainer = Color(0xFF803000), onPrimaryContainer = Color(0xFFFFDBC9),
+    secondaryContainer = Color(0xFF803000), onSecondaryContainer = Color(0xFFFFDBC9),
     background = Color(0xFF1D1612), onBackground = Color(0xFFF2E0D7),
     surface = Color(0xFF1D1612), onSurface = Color(0xFFF2E0D7),
     surfaceVariant = Color(0xFF3A2D27), onSurfaceVariant = Color(0xFFDCC3B7),
@@ -72,6 +82,21 @@ fun HackersApp(model: HackersViewModel) {
     val settings by model.store.settings
     var screen by rememberSaveable { mutableStateOf(Screen.FEED) }
     val discussion = model.discussion
+    val feedListStates = Category.entries.associateWith { category ->
+        key(category) {
+            remember(model.feedRefreshVersion(category)) { LazyListState() }
+        }
+    }
+    val searchListState = rememberLazyListState()
+    var lastSearchQuery by rememberSaveable { mutableStateOf(model.searchQuery) }
+    var lastNewestFirst by rememberSaveable { mutableStateOf(model.newestFirst) }
+    LaunchedEffect(model.searchQuery, model.newestFirst) {
+        if (model.searchQuery != lastSearchQuery || model.newestFirst != lastNewestFirst) {
+            lastSearchQuery = model.searchQuery
+            lastNewestFirst = model.newestFirst
+            searchListState.scrollToItem(0)
+        }
+    }
     val useDark = when (settings.theme) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.DARK -> true
@@ -79,13 +104,13 @@ fun HackersApp(model: HackersViewModel) {
     }
     val openUrl: (String) -> Unit = { url ->
         val id = itemId(url)
-        if (id != null && id != discussion?.id) model.openDiscussion(id)
-        else context.openWeb(url, settings.externalBrowser)
+        if (id != null && id != model.discussion?.id) model.openDiscussion(id)
+        else context.openWeb(url, settings.externalBrowser, useDark)
     }
-    fun back() {
-        if (discussion != null) model.closeDiscussion() else screen = Screen.FEED
+    val back: () -> Unit = {
+        if (model.discussion != null) model.closeDiscussion() else screen = Screen.FEED
     }
-    BackHandler(discussion != null || screen != Screen.FEED, ::back)
+    BackHandler(discussion != null || screen != Screen.FEED, back)
     SideEffect {
         (context as? Activity)?.window?.let { window ->
             val insets = WindowCompat.getInsetsController(window, window.decorView)
@@ -120,7 +145,7 @@ fun HackersApp(model: HackersViewModel) {
                     },
                     navigationIcon = {
                         if (discussion != null || screen != Screen.FEED) {
-                            IconButton(onClick = ::back) {
+                            IconButton(onClick = back) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                             }
                         }
@@ -170,25 +195,32 @@ fun HackersApp(model: HackersViewModel) {
             val openArticle: (Story) -> Unit = { story ->
                 story.articleUrl?.let { url ->
                     model.markRead(story.id)
-                    openUrl(url)
+                    val id = itemId(url)
+                    if (id != null && id != model.discussion?.id) model.openDiscussion(id)
+                    else context.openWeb(url, settings.externalBrowser, useDark, story.discussionUrl)
                 }
             }
             when {
                 discussion != null -> DiscussionScreen(
                     discussion, modifier, openArticle, openUrl,
-                    openOnHackerNews = { context.openWeb("$HN/item?id=${discussion.id}", settings.externalBrowser) },
+                    openOnHackerNews = { context.openWeb("$HN/item?id=${discussion.id}", settings.externalBrowser, useDark) },
                     toggleThread = model::toggleThread,
                     load = model::loadDiscussion,
                 )
                 screen == Screen.SETTINGS -> SettingsScreen(settings, model.store::update, modifier)
-                screen == Screen.SEARCH -> SearchScreen(model, settings, modifier, openStory, openArticle)
-                else -> FeedScreen(model, settings, modifier, openStory, openArticle)
+                screen == Screen.SEARCH -> SearchScreen(model, settings, searchListState, modifier, openStory, openArticle)
+                else -> FeedScreen(model, settings, feedListStates, modifier, openStory, openArticle)
             }
         }
     }
 }
 
-private fun Context.openWeb(url: String, external: Boolean) {
+private fun Context.openWeb(
+    url: String,
+    external: Boolean,
+    useDark: Boolean,
+    discussionUrl: String? = null,
+) {
     val uri = Uri.parse(url)
     if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return
     val genericWebIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/"))
@@ -205,7 +237,30 @@ private fun Context.openWeb(url: String, external: Boolean) {
     else CustomTabsClient.getPackageName(this, listOf(defaultBrowser), true)
     val browserIntent = if (customTabsBrowser == null) {
         Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
-    } else CustomTabsIntent.Builder().setShowTitle(true).build().intent.apply { data = uri }
+    } else {
+        val toolbarColor = (if (useDark) dark.surface else light.surface).toArgb()
+        val colors = CustomTabColorSchemeParams.Builder()
+            .setToolbarColor(toolbarColor)
+            .setNavigationBarColor(toolbarColor)
+            .build()
+        val builder = CustomTabsIntent.Builder()
+            .setShowTitle(true)
+            .setShareState(CustomTabsIntent.SHARE_STATE_ON)
+            .setColorScheme(if (useDark) CustomTabsIntent.COLOR_SCHEME_DARK else CustomTabsIntent.COLOR_SCHEME_LIGHT)
+            .setDefaultColorSchemeParams(colors)
+        if (discussionUrl != null) {
+            val discussionIntent = Intent(Intent.ACTION_VIEW, Uri.parse(discussionUrl), this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val pendingDiscussion = PendingIntent.getActivity(
+                this,
+                discussionUrl.hashCode(),
+                discussionIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addMenuItem("View HN Discussion", pendingDiscussion)
+        }
+        builder.build().intent.apply { data = uri }
+    }
     try {
         val target = customTabsBrowser ?: defaultBrowser
         val launchIntent = when {
