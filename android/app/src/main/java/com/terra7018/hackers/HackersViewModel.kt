@@ -132,7 +132,6 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
     fun openDiscussion(id: Long, story: Story? = null) {
         if (discussion?.id == id) return
         discussion = DiscussionUi(id, story)
-        markRead(id)
         loadDiscussion()
     }
 
@@ -156,6 +155,7 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
                     bodyHtml = page.bodyHtml ?: current.bodyHtml,
                     comments = Page((previous.items + page.comments).distinctBy(Comment::id), page.nextUrl),
                 )
+                if (!append) markRead(current.id)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
