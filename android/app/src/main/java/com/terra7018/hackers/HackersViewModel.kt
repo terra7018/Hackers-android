@@ -66,7 +66,8 @@ class HackersViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
     var category by mutableStateOf(
-        store.settings.value.takeIf { it.rememberCategory }?.lastCategory ?: Category.TOP,
+        if (savedState.get<Any>("showBookmarks") == true) Category.BOOKMARKS
+        else store.settings.value.takeIf { it.rememberCategory }?.lastCategory ?: Category.TOP,
     )
         private set
     var feed by mutableStateOf(Page<Story, String>())
@@ -96,6 +97,7 @@ class HackersViewModel(
     fun selectCategory(selected: Category) {
         if (category == selected) return
         category = selected
+        savedState["showBookmarks"] = selected == Category.BOOKMARKS
         if (selected != Category.BOOKMARKS) store.update { it.copy(lastCategory = selected) }
         feed = Page()
         loadFeed()
