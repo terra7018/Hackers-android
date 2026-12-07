@@ -320,6 +320,10 @@ class BrowsingTest {
 
         compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
         compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("A root comment", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Hackers").assertIsDisplayed()
     }
 
     @Test
