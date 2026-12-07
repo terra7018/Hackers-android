@@ -2,12 +2,16 @@ package com.terra7018.hackers
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasScrollToNodeAction
 import org.junit.Rule
 import org.junit.Test
 import java.io.IOException
@@ -60,10 +64,82 @@ class BrowsingTest {
         check(story.id in UserStore(preferences).settings.value.readStories)
     }
 
+    @Test
+    fun autoPaginatesOnScrollPreservesScrollOnSystemBackAndCachesCategories() {
+        val page1 = (1L..12L).map { i ->
+            Story(i, "Top story $i", "https://example.org/$i", "example.org", "alice", 10, 5, "1 hour ago")
+        }
+        val page2 = listOf(
+            Story(13L, "Page two story", "https://example.org/13", "example.org", "bob", 20, 3, "2 hours ago"),
+        )
+        var topFetches = 0
+        val source = object : NewsSource {
+            override suspend fun feed(url: String): FeedPage = when {
+                url.endsWith("/news") -> {
+                    topFetches += 1
+                    FeedPage(page1, "$HN/news?p=2")
+                }
+                url.endsWith("/news?p=2") -> FeedPage(page2, null)
+                url.endsWith("/ask") -> FeedPage(listOf(story), null)
+                else -> FeedPage(emptyList(), null)
+            }
+
+            override suspend fun discussion(url: String) = DiscussionPage(
+                page2.single(), null, listOf(Comment(99, 0, "bob", "now", "Great read")), null,
+            )
+
+            override suspend fun search(query: String, newest: Boolean, page: Int) = SearchPage(emptyList(), null)
+        }
+        startWith(source)
+
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Top story 12"))
+        compose.waitUntil(5_000) {
+            runCatching { compose.onNodeWithText("Page two story").assertIsDisplayed() }.isSuccess
+        }
+
+        compose.onNodeWithText("Page two story").performClick()
+        compose.onNodeWithText("Great read").assertIsDisplayed()
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Page two story").assertIsDisplayed()
+
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).assertIsDisplayed()
+        compose.onNodeWithText("Top").performClick()
+        compose.onNodeWithText("Page two story").assertIsDisplayed()
+        check(topFetches == 1)
+    }
+
+    @Test
+    fun refreshFailureKeepsLoadedStoriesAndRetryUpdatesFeed() {
+        var calls = 0
+        val initial = Story(10, "Initial headline", "https://example.org/10", "example.org", "alice", 10, 1, "1 hour ago")
+        val refreshed = Story(11, "Refreshed headline", "https://example.org/11", "example.org", "bob", 50, 9, "now")
+        val source = object : NewsSource {
+            override suspend fun feed(url: String): FeedPage {
+                calls += 1
+                return when (calls) {
+                    1 -> FeedPage(listOf(initial), null)
+                    2 -> throw IOException("Offline")
+                    else -> FeedPage(listOf(refreshed), null)
+                }
+            }
+
+            override suspend fun discussion(url: String) = DiscussionPage(initial, null, emptyList(), null)
+            override suspend fun search(query: String, newest: Boolean, page: Int) = SearchPage(emptyList(), null)
+        }
+        startWith(source)
+
+        compose.onNodeWithText(initial.title).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        compose.onNodeWithText("Couldn’t refresh stories.").assertIsDisplayed()
+        compose.onNodeWithText(initial.title).assertIsDisplayed()
+
+        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText(refreshed.title).assertIsDisplayed()
+    }
+
     private fun start(failFirstDiscussion: Boolean = false): UserStore {
-        val preferences = compose.activity.getSharedPreferences("instrumented", 0)
-        preferences.edit().clear().commit()
-        val store = UserStore(preferences)
         val source = object : NewsSource {
             private var shouldFail = failFirstDiscussion
 
@@ -86,6 +162,13 @@ class BrowsingTest {
             override suspend fun search(query: String, newest: Boolean, page: Int) =
                 SearchPage(if (query == "terminal") listOf(story) else emptyList(), null)
         }
+        return startWith(source)
+    }
+
+    private fun startWith(source: NewsSource): UserStore {
+        val preferences = compose.activity.getSharedPreferences("instrumented", 0)
+        preferences.edit().clear().commit()
+        val store = UserStore(preferences)
         val model = compose.runOnUiThread { HackersViewModel(source, store) }
         compose.setContent { HackersApp(model) }
         return store
