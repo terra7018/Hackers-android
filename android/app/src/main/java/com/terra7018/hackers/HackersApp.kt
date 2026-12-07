@@ -241,7 +241,6 @@ private fun Context.openWeb(
             .build()
         val builder = CustomTabsIntent.Builder()
             .setShowTitle(true)
-            .setUrlBarHidingEnabled(true)
             .setShareState(CustomTabsIntent.SHARE_STATE_ON)
             .setColorScheme(if (useDark) CustomTabsIntent.COLOR_SCHEME_DARK else CustomTabsIntent.COLOR_SCHEME_LIGHT)
             .setDefaultColorSchemeParams(colors)
