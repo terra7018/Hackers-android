@@ -1,0 +1,34 @@
+# Hackers for Android
+
+A native Kotlin and Jetpack Compose Hacker News client. The SwiftUI app lives
+outside this directory and builds independently.
+
+- Browse Top, New, Best, Ask, Show, Jobs, and Active with paginated lists.
+- Read nested discussions and collapse replies without losing their thread context.
+- Read articles in a browser Custom Tab or the external browser, and share HN discussions.
+- Search stories by popularity or date, and bookmark stories on this device.
+- Choose System, Light, or Dark appearance and configure feed density, read-story dimming, and category memory.
+
+The public feeds and discussions come from Hacker News, and search uses HN
+Algolia. Bookmarks and settings stay on the device. Native HN sign-in, voting
+and replies are not included; use **Open on Hacker News** to use those features
+in your browser. iCloud sync and iOS-specific browser and sharing features are
+not included.
+
+## Build and test
+
+Install JDK 17 and Android SDK Platform 35, Build Tools 35.0.0, and Platform
+Tools. Open this directory in Android Studio, or set `ANDROID_HOME` and run:
+
+```sh
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n com.terra7018.hackers/.MainActivity
+```
+
+The debug APK installs on Android 8.0 (API 26) and later. To run the Compose flow
+tests, connect a device or start an emulator (for example, a Pixel 6 API 35 AVD):
+
+```sh
+./gradlew :app:connectedDebugAndroidTest
+```

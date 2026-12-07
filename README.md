@@ -24,7 +24,8 @@ It focuses on fast feed browsing, readable comment threads, voting, bookmarks, s
 * Supports Dynamic Type, VoiceOver, dark mode, and high-contrast-friendly styling.
 * No ads, no tracking, no analytics.
 
-The repository currently targets iOS and iPadOS. Apple Silicon Mac compatibility may be
+This fork also includes a [native Android app](android/README.md) in `android/`.
+The original project targets iOS and iPadOS. Apple Silicon Mac compatibility may be
 available through Apple's platform support, but iOS/iPadOS are the platforms covered by
 the project's build and CI configuration.
 
