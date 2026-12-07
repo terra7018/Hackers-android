@@ -75,9 +75,9 @@ class HackersViewModel(
         private set
     var searchResults by mutableStateOf(Page<Story, Int>())
         private set
-    var searchQuery by mutableStateOf(savedState.get<String>("searchQuery").orEmpty())
+    var searchQuery by mutableStateOf((savedState.get<Any>("searchQuery") as? String).orEmpty())
         private set
-    var newestFirst by mutableStateOf(savedState.get<Boolean>("newestFirst") ?: false)
+    var newestFirst by mutableStateOf(savedState.get<Any>("newestFirst") as? Boolean ?: false)
         private set
     var discussion by mutableStateOf<DiscussionUi?>(null)
         private set
@@ -88,7 +88,7 @@ class HackersViewModel(
     init {
         loadFeed()
         if (searchQuery.isNotEmpty()) search(searchQuery)
-        savedState.get<Long>("discussionId")?.let { id ->
+        (savedState.get<Any>("discussionId") as? Long)?.takeIf { it > 0 }?.let { id ->
             openDiscussion(id, store.settings.value.bookmarks.firstOrNull { it.id == id })
         }
     }
@@ -158,7 +158,7 @@ class HackersViewModel(
 
     fun closeDiscussion() {
         discussionJob?.cancel()
-        savedState.remove<Long>("discussionId")
+        savedState.remove<Any>("discussionId")
         discussion = null
     }
 
