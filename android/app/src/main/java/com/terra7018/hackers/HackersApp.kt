@@ -38,10 +38,12 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -53,6 +55,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.launch
 
 private val light = lightColorScheme(
     primary = Color(0xFFAD3908), onPrimary = Color.White,
@@ -82,6 +85,9 @@ fun HackersApp(model: HackersViewModel) {
     val discussion = model.discussion
     val feedListStates = remember { Category.entries.associateWith { LazyListState() } }
     val searchListState = rememberLazyListState()
+    LaunchedEffect(model.searchQuery, model.newestFirst) {
+        searchListState.scrollToItem(0)
+    }
     val useDark = when (settings.theme) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.DARK -> true
