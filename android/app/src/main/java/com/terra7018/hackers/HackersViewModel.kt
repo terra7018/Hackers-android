@@ -1,6 +1,7 @@
 package com.terra7018.hackers
 
 import android.content.SharedPreferences
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -58,6 +59,7 @@ data class DiscussionUi(
     val bodyHtml: String? = null,
     val comments: Page<Comment, String> = Page(),
     val collapsed: Set<Long> = emptySet(),
+    val scrollState: LazyListState = LazyListState(),
 )
 
 class HackersViewModel(private val source: NewsSource, val store: UserStore) : ViewModel() {
@@ -78,6 +80,7 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
     private val feedJobs = mutableMapOf<Category, Job>()
     private var searchJob: Job? = null
     private var discussionJob: Job? = null
+    private val previousDiscussions = ArrayDeque<DiscussionUi>()
 
     init {
         loadFeed()
@@ -151,13 +154,31 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
 
     fun openDiscussion(id: Long, story: Story? = null) {
         if (discussion?.id == id) return
+        previousDiscussions.clear()
+        showDiscussion(id, story)
+    }
+
+    fun pushDiscussion(id: Long) {
+        val current = discussion
+        if (current?.id == id) return
+        if (current != null) previousDiscussions.addLast(current)
+        showDiscussion(id)
+    }
+
+    private fun showDiscussion(id: Long, story: Story? = null) {
         discussion = DiscussionUi(id, story)
         loadDiscussion()
     }
 
     fun closeDiscussion() {
         discussionJob?.cancel()
-        discussion = null
+        val restored = previousDiscussions.removeLastOrNull()
+        if (restored?.comments?.loading == true) {
+            discussion = restored.copy(comments = restored.comments.copy(loading = false))
+            loadDiscussion(append = restored.comments.next != null)
+        } else {
+            discussion = restored
+        }
     }
 
     fun loadDiscussion(append: Boolean = false) {
