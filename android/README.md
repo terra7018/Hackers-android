@@ -3,9 +3,9 @@
 A native Kotlin and Jetpack Compose Hacker News client. The SwiftUI app lives
 outside this directory and builds independently.
 
-- Browse Top, New, Best, Ask, Show, Jobs, and Active with paginated lists.
+- Browse Top, New, Best, Ask, Show, Jobs, and Active with pull-to-refresh and automatic pagination.
 - Read nested discussions and collapse replies without losing their thread context.
-- Read articles in a browser Custom Tab or the external browser, and share HN discussions.
+- Read articles in a themed browser Custom Tab (with a "View HN Discussion" menu action) or the external browser, and share HN discussions.
 - Search stories by popularity or date, and bookmark stories on this device.
 - Choose System, Light, or Dark appearance and configure feed density, read-story dimming, and category memory.
 
