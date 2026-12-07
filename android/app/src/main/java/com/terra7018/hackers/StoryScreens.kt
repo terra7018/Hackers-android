@@ -144,7 +144,7 @@ fun SearchScreen(
             BoxWithConstraints(
                 Modifier.widthIn(max = ReadableWidth).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
-                val stackSubmit = largeFont && maxWidth < 520.dp
+                val stackSubmit = largeFont && maxWidth < 560.dp
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (stackSubmit) {
                         OutlinedTextField(
