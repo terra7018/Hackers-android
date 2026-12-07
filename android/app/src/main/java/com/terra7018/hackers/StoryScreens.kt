@@ -184,42 +184,42 @@ private fun StoryList(
                 }
             }
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 12.dp),
-            ) {
+            Column(Modifier.fillMaxSize()) {
                 if (page.refreshError) {
-                    item(key = "refresh-error") {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                            shape = MaterialTheme.shapes.small,
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        shape = MaterialTheme.shapes.small,
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "Couldn’t refresh stories.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                TextButton(onClick = { load(false) }) { Text("Retry") }
-                            }
+                            Text(
+                                "Couldn’t refresh stories.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = { load(false) }) { Text("Retry") }
                         }
                     }
                 }
-                items(page.items, key = Story::id) { story ->
-                    StoryEntry(
-                        story, settings.compact, settings.dimRead && story.id in settings.readStories,
-                        { openStory(story) }, { openArticle(story) },
-                    )
-                    HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-                }
-                if (page.loading || page.error || page.next != null) {
-                    item(key = "page-footer") { PageFooter(page, "Load more stories") { load(true) } }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                ) {
+                    items(page.items, key = Story::id) { story ->
+                        StoryEntry(
+                            story, settings.compact, settings.dimRead && story.id in settings.readStories,
+                            { openStory(story) }, { openArticle(story) },
+                        )
+                        HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                    }
+                    if (page.loading || page.error || page.next != null) {
+                        item(key = "page-footer") { PageFooter(page, "Load more stories") { load(true) } }
+                    }
                 }
             }
         }
