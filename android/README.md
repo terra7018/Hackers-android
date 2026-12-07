@@ -4,8 +4,9 @@ A native Kotlin and Jetpack Compose Hacker News client. The SwiftUI app lives
 outside this directory and builds independently.
 
 - Browse Top, New, Best, Ask, Show, Jobs, and Active with pull-to-refresh and automatic pagination.
-- Read nested discussions and collapse replies without losing their thread context.
-- Read articles in a themed browser Custom Tab (with a "View HN Discussion" menu action) or the external browser, and share HN discussions.
+- Tap a comment body to collapse it and its replies, then tap the compact row to expand it again.
+- Share an HN discussion from the toolbar, or long-press a comment and choose **Share comment** to share its permalink.
+- Read articles in a themed browser Custom Tab (with a "View HN Discussion" menu action) or the external browser.
 - Search stories by popularity or date, and bookmark stories on this device.
 - Choose System, Light, or Dark appearance and configure feed density, read-story dimming, and category memory.
 
@@ -14,6 +15,12 @@ Algolia. Bookmarks and settings stay on the device. Native HN sign-in, voting
 and replies are not included; use **Open on Hacker News** to use those features
 in your browser. iCloud sync and iOS-specific browser and sharing features are
 not included.
+
+If refreshing fails, the feed keeps the stories already on screen so you can
+keep browsing and retry when connected. Android can restore your Bookmarks
+screen, open discussion, and current search (including its sort) if the
+system reclaims the app's process. It reloads live content from the network;
+feeds, search results, and comments aren't cached on disk.
 
 ## Build and test
 

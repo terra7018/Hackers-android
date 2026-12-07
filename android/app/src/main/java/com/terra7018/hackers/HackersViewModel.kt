@@ -1,9 +1,11 @@
 package com.terra7018.hackers
 
 import android.content.SharedPreferences
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
@@ -51,6 +53,7 @@ data class Page<T, K>(
     val refreshing: Boolean = false,
     val error: Boolean = false,
     val refreshError: Boolean = false,
+    val refreshVersion: Int = 0,
 )
 
 data class DiscussionUi(
@@ -59,31 +62,54 @@ data class DiscussionUi(
     val bodyHtml: String? = null,
     val comments: Page<Comment, String> = Page(),
     val collapsed: Set<Long> = emptySet(),
+    val scrollState: LazyListState = LazyListState(),
 )
 
-class HackersViewModel(private val source: NewsSource, val store: UserStore) : ViewModel() {
+class HackersViewModel(
+    private val source: NewsSource,
+    val store: UserStore,
+    private val savedState: SavedStateHandle = SavedStateHandle(),
+) : ViewModel() {
+    private data class DiscussionEntry(val id: Long, val snapshot: DiscussionUi? = null)
+
     var category by mutableStateOf(
-        store.settings.value.takeIf { it.rememberCategory }?.lastCategory ?: Category.TOP,
+        if (savedState.get<Any>("showBookmarks") == true) Category.BOOKMARKS
+        else store.settings.value.takeIf { it.rememberCategory }?.lastCategory ?: Category.TOP,
     )
         private set
     private var feeds by mutableStateOf<Map<Category, Page<Story, String>>>(emptyMap())
     val feed: Page<Story, String> get() = feeds[category] ?: Page()
     var searchResults by mutableStateOf(Page<Story, Int>())
         private set
-    var searchQuery by mutableStateOf("")
+    var searchQuery by mutableStateOf((savedState.get<Any>("searchQuery") as? String).orEmpty())
         private set
-    var newestFirst by mutableStateOf(false)
+    var newestFirst by mutableStateOf(savedState.get<Any>("newestFirst") as? Boolean ?: false)
         private set
     var discussion by mutableStateOf<DiscussionUi?>(null)
         private set
-    private var lastFeedCategory = category
+    private var lastFeedCategory = if (category == Category.BOOKMARKS) {
+        val savedCategory = savedState.get<Any>("bookmarkReturnCategory")
+        Category.entries.firstOrNull { it.path != null && it.name == savedCategory }
+            ?: store.settings.value.takeIf { it.rememberCategory }?.lastCategory
+            ?: Category.TOP
+    } else category
     private val feedJobs = mutableMapOf<Category, Job>()
     private var searchJob: Job? = null
     private var discussionJob: Job? = null
+    private val previousDiscussions = ArrayDeque<DiscussionEntry>()
 
     init {
         loadFeed()
+        if (searchQuery.isNotBlank()) loadSearch(append = false)
+        (savedState.get<Any>("discussionId") as? Long)?.takeIf { it > 0 }?.let { id ->
+            (savedState.get<Any>("discussionBackStack") as? LongArray)?.forEach { previousId ->
+                if (previousId > 0) previousDiscussions.addLast(DiscussionEntry(previousId))
+            }
+            showDiscussion(id, bookmarkedStory(id))
+        }
     }
+
+    fun feedRefreshVersion(category: Category): Int = feeds[category]?.refreshVersion ?: 0
 
     fun selectCategory(selected: Category) {
         if (category == selected || selected == Category.BOOKMARKS) return
@@ -97,7 +123,16 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
     }
 
     fun toggleBookmarks() {
-        category = if (category == Category.BOOKMARKS) lastFeedCategory else Category.BOOKMARKS
+        if (category == Category.BOOKMARKS) {
+            category = lastFeedCategory
+            savedState["showBookmarks"] = false
+            savedState.remove<Any>("bookmarkReturnCategory")
+            if (category !in feeds) loadFeed()
+        } else {
+            savedState["bookmarkReturnCategory"] = lastFeedCategory.name
+            savedState["showBookmarks"] = true
+            category = Category.BOOKMARKS
+        }
     }
 
     fun loadFeed(append: Boolean = false) {
@@ -120,7 +155,8 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
                 val page = source.feed(url)
                 val items = if (append) (base.items + page.stories).distinctBy(Story::id)
                 else page.stories.distinctBy(Story::id)
-                feeds = feeds + (target to Page(items, page.nextUrl))
+                val version = if (isRefresh) base.refreshVersion + 1 else base.refreshVersion
+                feeds = feeds + (target to Page(items, page.nextUrl, refreshVersion = version))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -137,12 +173,14 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
     fun updateSearchQuery(query: String) {
         val previous = searchQuery.trim()
         searchQuery = query
+        savedState["searchQuery"] = query
         if (previous != query.trim()) loadSearch(append = false, debounce = true)
     }
 
     fun updateSearchSort(newest: Boolean) {
         if (newestFirst == newest) return
         newestFirst = newest
+        savedState["newestFirst"] = newest
         loadSearch(false)
     }
 
@@ -172,13 +210,47 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
 
     fun openDiscussion(id: Long, story: Story? = null) {
         if (discussion?.id == id) return
+        previousDiscussions.clear()
+        showDiscussion(id, story)
+    }
+
+    fun pushDiscussion(id: Long) {
+        val current = discussion
+        if (current?.id == id) return
+        if (current != null) previousDiscussions.addLast(DiscussionEntry(current.id, current))
+        showDiscussion(id)
+    }
+
+    private fun showDiscussion(id: Long, story: Story? = null) {
+        saveDiscussionNavigation(id)
         discussion = DiscussionUi(id, story)
         loadDiscussion()
     }
 
+    private fun bookmarkedStory(id: Long): Story? = store.settings.value.bookmarks.firstOrNull { it.id == id }
+
+    private fun saveDiscussionNavigation(id: Long?) {
+        if (id == null) savedState.remove<Any>("discussionId")
+        else savedState["discussionId"] = id
+        if (previousDiscussions.isEmpty()) savedState.remove<Any>("discussionBackStack")
+        else savedState["discussionBackStack"] = previousDiscussions.map { it.id }.toLongArray()
+    }
+
     fun closeDiscussion() {
         discussionJob?.cancel()
-        discussion = null
+        val entry = previousDiscussions.removeLastOrNull()
+        val restored = entry?.snapshot
+        if (entry != null && restored == null) {
+            showDiscussion(entry.id, bookmarkedStory(entry.id))
+            return
+        }
+        saveDiscussionNavigation(restored?.id)
+        if (restored?.comments?.loading == true) {
+            discussion = restored.copy(comments = restored.comments.copy(loading = false))
+            loadDiscussion(append = restored.comments.next != null)
+        } else {
+            discussion = restored
+        }
     }
 
     fun loadDiscussion(append: Boolean = false) {

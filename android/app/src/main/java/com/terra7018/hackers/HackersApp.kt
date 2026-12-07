@@ -48,9 +48,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -68,7 +68,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.launch
 
 private val light = lightColorScheme(
     primary = Color(0xFFAD3908), onPrimary = Color.White,
@@ -116,11 +115,14 @@ fun HackersApp(model: HackersViewModel) {
     LaunchedEffect(discussion != null) {
         if (discussion != null) searchFieldFocused = false
     }
-    val feedListStates = remember { Category.entries.associateWith { LazyListState() } }
+    val feedListStates = Category.entries.associateWith { category ->
+        key(category) {
+            remember(model.feedRefreshVersion(category)) { LazyListState() }
+        }
+    }
     val searchListState = rememberLazyListState()
     var lastSearchQuery by rememberSaveable { mutableStateOf(model.searchQuery) }
     var lastNewestFirst by rememberSaveable { mutableStateOf(model.newestFirst) }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(model.searchQuery, model.newestFirst) {
         if (model.searchQuery != lastSearchQuery || model.newestFirst != lastNewestFirst) {
             lastSearchQuery = model.searchQuery
@@ -133,10 +135,12 @@ fun HackersApp(model: HackersViewModel) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
     }
-    val openUrl: (String) -> Unit = { url ->
-        val id = itemId(url)
-        if (id != null && id != model.discussion?.id) model.openDiscussion(id)
-        else context.openWeb(url, settings.externalBrowser, useDark)
+    val openUrl: (String) -> Unit = remember(context, model, settings.externalBrowser, useDark) {
+        { url ->
+            val id = itemId(url)
+            if (id != null && id != model.discussion?.id) model.pushDiscussion(id)
+            else context.openWeb(url, settings.externalBrowser, useDark)
+        }
     }
     val back: () -> Unit = {
         if (model.discussion != null) model.closeDiscussion() else screen = Screen.FEED
@@ -214,11 +218,7 @@ fun HackersApp(model: HackersViewModel) {
                             }
                         } else if (screen == Screen.FEED) {
                             if (model.category != Category.BOOKMARKS) {
-                                IconButton(onClick = {
-                                    val target = model.category
-                                    scope.launch { feedListStates.getValue(target).scrollToItem(0) }
-                                    model.loadFeed()
-                                }) { Icon(Icons.Filled.Refresh, "Refresh") }
+                                IconButton(onClick = { model.loadFeed() }) { Icon(Icons.Filled.Refresh, "Refresh") }
                             }
                             IconButton(onClick = {
                                 searchFieldFocused = true
@@ -247,7 +247,7 @@ fun HackersApp(model: HackersViewModel) {
                 story.articleUrl?.let { url ->
                     model.markRead(story.id)
                     val id = itemId(url)
-                    if (id != null && id != model.discussion?.id) model.openDiscussion(id)
+                    if (id != null && id != model.discussion?.id) model.pushDiscussion(id)
                     else context.openWeb(url, settings.externalBrowser, useDark, story.discussionUrl)
                 }
             }
@@ -255,6 +255,7 @@ fun HackersApp(model: HackersViewModel) {
                 discussion != null -> DiscussionScreen(
                     discussion, modifier, openArticle, openUrl,
                     openOnHackerNews = { context.openWeb("$HN/item?id=${discussion.id}", settings.externalBrowser, useDark) },
+                    shareComment = { id -> context.share("$HN/item?id=$id") },
                     toggleThread = model::toggleThread,
                     load = model::loadDiscussion,
                 )
