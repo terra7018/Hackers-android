@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fffaf5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#201a17" media="(prefers-color-scheme: dark)">
+  <title>Hackers</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell topbar">
+      <a class="brand" href="/">
+        <img src="/icon.svg" width="40" height="40" alt="">
+        <span>Hackers</span>
+      </a>
+      <a class="download" href="/hackers.apk" download>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg>
+        Android app
+      </a>
+    </div>
+  </header>
+  <main class="shell">
+    <section id="feed" aria-labelledby="feed-title">
+      <div class="intro">
+        <p class="eyebrow">Hacker News reader</p>
+        <h1 id="feed-title">The feed</h1>
+        <p>Stories and conversations from the Hacker News community.</p>
+      </div>
+      <nav id="categories" aria-label="Feeds">
+        <button type="button" data-feed="top" aria-pressed="true">Top</button>
+        <button type="button" data-feed="new" aria-pressed="false">New</button>
+        <button type="button" data-feed="best" aria-pressed="false">Best</button>
+        <button type="button" data-feed="ask" aria-pressed="false">Ask</button>
+        <button type="button" data-feed="show" aria-pressed="false">Show</button>
+        <button type="button" data-feed="job" aria-pressed="false">Jobs</button>
+      </nav>
+      <ol id="stories" class="stories" aria-label="Top stories"></ol>
+      <div class="pagination">
+        <p id="feed-status" role="status">Loading stories…</p>
+        <button id="more-stories" class="secondary" type="button" hidden>Load more stories</button>
+      </div>
+    </section>
+    <section id="discussion" aria-labelledby="discussion-title" hidden>
+      <a id="back" class="back" href="#feed">← Back to feed</a>
+      <article class="discussion-intro">
+        <h1 id="discussion-title" tabindex="-1">Discussion</h1>
+        <div id="discussion-meta" class="metadata"></div>
+        <div id="discussion-body" class="prose" hidden></div>
+      </article>
+      <h2 class="comments-title">Comments</h2>
+      <div id="threads"></div>
+      <div class="pagination"><p id="discussion-status" role="status"></p></div>
+    </section>
+    <noscript>Enable JavaScript to browse live Hacker News stories and comments.</noscript>
+  </main>
+  <footer class="shell footer">
+    <span>Hackers · A Hacker News reader</span>
+    <a href="https://devin-gtm.devinenterprise.com/sessions/3ce173af62474eb5b90e5df95f8f1ff2">Request changes</a>
+  </footer>
+</body>
+</html>
