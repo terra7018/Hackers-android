@@ -48,7 +48,9 @@ data class Page<T, K>(
     val items: List<T> = emptyList(),
     val next: K? = null,
     val loading: Boolean = false,
+    val refreshing: Boolean = false,
     val error: Boolean = false,
+    val refreshError: Boolean = false,
 )
 
 data class DiscussionUi(
@@ -64,8 +66,8 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
         store.settings.value.takeIf { it.rememberCategory }?.lastCategory ?: Category.TOP,
     )
         private set
-    var feed by mutableStateOf(Page<Story, String>())
-        private set
+    private var feeds by mutableStateOf<Map<Category, Page<Story, String>>>(emptyMap())
+    val feed: Page<Story, String> get() = feeds[category] ?: Page()
     var searchResults by mutableStateOf(Page<Story, Int>())
         private set
     var searchQuery by mutableStateOf("")
@@ -75,7 +77,7 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
     var discussion by mutableStateOf<DiscussionUi?>(null)
         private set
     private var lastFeedCategory = category
-    private var feedJob: Job? = null
+    private val feedJobs = mutableMapOf<Category, Job>()
     private var searchJob: Job? = null
     private var discussionJob: Job? = null
 
@@ -88,7 +90,10 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
         category = selected
         lastFeedCategory = selected
         store.update { it.copy(lastCategory = selected) }
-        loadFeed()
+        val cached = feeds[selected]
+        if (cached == null || (cached.items.isEmpty() && !cached.loading)) {
+            loadFeed()
+        }
     }
 
     fun toggleBookmarks() {
@@ -96,20 +101,35 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
     }
 
     fun loadFeed(append: Boolean = false) {
-        val previous = if (append) feed else Page()
-        val url = if (append) previous.next else category.path?.let { "$HN/$it" }
-        if (append && (url == null || feed.loading)) return
-        feedJob?.cancel()
-        feed = previous.copy(loading = url != null, error = false)
+        val target = category
+        val existing = feeds[target] ?: Page()
+        val url = if (append) existing.next else target.path?.let { "$HN/$it" }
         if (url == null) return
-        feedJob = viewModelScope.launch {
+        if (append && (existing.loading || existing.refreshing)) return
+        val isRefresh = !append && existing.items.isNotEmpty()
+        val base = if (append || isRefresh) existing else Page()
+        feedJobs[target]?.cancel()
+        feeds = feeds + (target to base.copy(
+            loading = !isRefresh,
+            refreshing = isRefresh,
+            error = false,
+            refreshError = false,
+        ))
+        feedJobs[target] = viewModelScope.launch {
             try {
                 val page = source.feed(url)
-                feed = Page((previous.items + page.stories).distinctBy(Story::id), page.nextUrl)
+                val items = if (append) (base.items + page.stories).distinctBy(Story::id)
+                else page.stories.distinctBy(Story::id)
+                feeds = feeds + (target to Page(items, page.nextUrl))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                feed = previous.copy(loading = false, error = true)
+                feeds = feeds + (target to base.copy(
+                    loading = false,
+                    refreshing = false,
+                    error = !isRefresh,
+                    refreshError = isRefresh,
+                ))
             }
         }
     }
