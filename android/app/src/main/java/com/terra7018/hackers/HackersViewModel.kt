@@ -161,9 +161,7 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
     fun pushDiscussion(id: Long) {
         val current = discussion
         if (current?.id == id) return
-        if (current != null) {
-            previousDiscussions.addLast(current.copy(comments = current.comments.copy(loading = false)))
-        }
+        if (current != null) previousDiscussions.addLast(current)
         showDiscussion(id)
     }
 
@@ -174,7 +172,13 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
 
     fun closeDiscussion() {
         discussionJob?.cancel()
-        discussion = previousDiscussions.removeLastOrNull()
+        val restored = previousDiscussions.removeLastOrNull()
+        if (restored?.comments?.loading == true) {
+            discussion = restored.copy(comments = restored.comments.copy(loading = false))
+            loadDiscussion(append = restored.comments.next != null)
+        } else {
+            discussion = restored
+        }
     }
 
     fun loadDiscussion(append: Boolean = false) {

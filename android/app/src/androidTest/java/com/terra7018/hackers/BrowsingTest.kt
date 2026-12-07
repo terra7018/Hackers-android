@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -84,6 +85,17 @@ class BrowsingTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         compose.onNodeWithContentDescription("Expand thread by alice").assertIsDisplayed()
         compose.onNodeWithText("A nested reply").assertDoesNotExist()
+    }
+
+    @Test
+    fun backFromHackerNewsArticleRestartsTheOriginalDiscussionLoad() {
+        start(longDiscussion = true, interruptFirstDiscussion = true)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("Read article").performClick()
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("A nested reply").assertIsDisplayed()
     }
 
     @Test
@@ -255,17 +267,27 @@ class BrowsingTest {
         check(persisted.compact)
     }
 
-    private fun start(failFirstDiscussion: Boolean = false, longDiscussion: Boolean = false): UserStore {
+    private fun start(
+        failFirstDiscussion: Boolean = false,
+        longDiscussion: Boolean = false,
+        interruptFirstDiscussion: Boolean = false,
+    ): UserStore {
+        val feedStory = if (interruptFirstDiscussion) story.copy(articleUrl = "$HN/item?id=10") else story
         val source = object : NewsSource {
             private var shouldFail = failFirstDiscussion
+            private var shouldSuspend = interruptFirstDiscussion
 
             override suspend fun feed(url: String) =
-                FeedPage(if (url.endsWith("/ask")) listOf(story) else emptyList(), null)
+                FeedPage(if (url.endsWith("/ask")) listOf(feedStory) else emptyList(), null)
 
             override suspend fun discussion(url: String): DiscussionPage {
                 if (shouldFail) {
                     shouldFail = false
                     throw IOException("Offline")
+                }
+                if (itemId(url) == story.id && shouldSuspend) {
+                    shouldSuspend = false
+                    awaitCancellation()
                 }
                 if (longDiscussion) {
                     val link = "<a href=\"$HN/item?id=10\">linked discussion</a>"
