@@ -96,7 +96,7 @@ fun SearchScreen(
     val focus = LocalFocusManager.current
     val searchField = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        if (query.isEmpty()) searchField.requestFocus()
+        searchField.requestFocus()
     }
     Column(modifier.imePadding()) {
         OutlinedTextField(
