@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -108,17 +109,29 @@ class BrowsingTest {
         start(interruptFirstAppend = true)
         compose.onNodeWithText("Ask").performClick()
         compose.onNodeWithText(story.title).performClick()
-        compose.onNodeWithContentDescription("Collapse thread by alice").performClick()
-        compose.onNodeWithText("Load more comments").performClick()
+        val list = compose.onNode(hasScrollToIndexAction())
+        val collapse = hasContentDescription("Collapse thread by alice")
+        val loadMore = hasText("Load more comments")
+        list.performScrollToNode(collapse)
+        compose.onNode(collapse).performClick()
+        list.performScrollToNode(loadMore)
+        compose.onNode(loadMore).performClick()
         compose.onNodeWithText("Load more comments").assertDoesNotExist()
         compose.onNodeWithText("A comment from page two").assertDoesNotExist()
 
+        list.performScrollToNode(hasText("Follow the", substring = true))
         tapLink("Follow the", "linked discussion")
-        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+        val linkedBody = hasText("Linked discussion body")
+        list.performScrollToNode(linkedBody)
+        compose.onNode(linkedBody).assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
 
-        compose.onNodeWithText("A comment from page two").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Expand thread by alice").assertIsDisplayed()
+        val pageTwo = hasText("A comment from page two")
+        val expand = hasContentDescription("Expand thread by alice")
+        list.performScrollToNode(pageTwo)
+        compose.onNode(pageTwo).assertIsDisplayed()
+        list.performScrollToNode(expand)
+        compose.onNode(expand).assertIsDisplayed()
         compose.onNodeWithText("A nested reply").assertDoesNotExist()
     }
 
