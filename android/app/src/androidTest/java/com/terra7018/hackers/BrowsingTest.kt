@@ -3,22 +3,34 @@ package com.terra7018.hackers
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -31,6 +43,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
@@ -45,6 +59,7 @@ class BrowsingTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val story = Story(1, "Terminal stories", null, null, "alice", 12, 2, "1 hour ago")
+    private val newestStory = story.copy(id = 4, title = "Latest terminal story")
 
     @Test
     fun browsesCategoriesAndCollapsesAThreadWhileKeepingItsRoot() {
@@ -213,6 +228,7 @@ class BrowsingTest {
         compose.onNodeWithContentDescription("Search").performClick()
         compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
         compose.onNodeWithText("Search Hacker News").performImeAction()
+        waitForStory(story)
         compose.onNodeWithText(story.title).performClick()
         compose.onNodeWithContentDescription("Bookmark").performClick()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -222,6 +238,114 @@ class BrowsingTest {
         check(store.settings.value.bookmarks.single().id == story.id)
         check(UserStore(compose.activity.getSharedPreferences("instrumented", 0))
             .settings.value.bookmarks.single().id == story.id)
+    }
+
+    @Test
+    fun searchesAsYouTypeAndCanChangeSortAndClear() {
+        val moreResults = (10L..30L).map { story.copy(id = it, title = "More terminal results $it") }
+        start(moreSearchResults = moreResults)
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
+        waitForStory(story)
+        compose.onNodeWithText(story.title).assertIsDisplayed()
+
+        compose.onNode(hasScrollToNodeAction()).performScrollToIndex(moreResults.size)
+        compose.onNodeWithText(moreResults.last().title).assertIsDisplayed()
+        compose.onNodeWithText(story.title).assertIsNotDisplayed()
+
+        compose.onNodeWithText("Newest").performClick()
+        waitForStory(newestStory)
+        compose.onNodeWithText(newestStory.title).assertIsDisplayed()
+        compose.onNodeWithText(story.title).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNodeWithText("Search Hacker News stories by keyword.").assertIsDisplayed()
+        compose.onNodeWithText(newestStory.title).assertDoesNotExist()
+    }
+
+    @Test
+    fun compactLandscapeKeepsSortTappableWhileEditingAtLargeFont() {
+        val store = freshStore()
+        val model = compose.runOnUiThread { HackersViewModel(fakeSource(), store) }
+        compose.setContent {
+            val landscape = Configuration(LocalConfiguration.current).apply {
+                orientation = Configuration.ORIENTATION_LANDSCAPE
+                screenHeightDp = 390
+                fontScale = 2f
+            }
+            CompositionLocalProvider(
+                LocalConfiguration provides landscape,
+                LocalDensity provides Density(LocalDensity.current.density, landscape.fontScale),
+            ) {
+                Box(Modifier.height(116.dp)) { HackersApp(model) }
+            }
+        }
+
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search Hacker News").assertIsFocused().performTextInput("terminal")
+        compose.onNodeWithText("Newest").assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithText("Newest").assertIsSelected()
+        compose.onNodeWithText("terminal").assertIsFocused()
+    }
+
+    @Test
+    fun reopeningSearchFocusesTheExistingQuery() {
+        start()
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search Hacker News").assertIsFocused()
+        compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("terminal").assertIsFocused()
+
+        waitForStory(story)
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("Discussion").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("terminal").assertIsNotFocused()
+    }
+
+    @Test
+    fun restoringSearchPreservesWhetherTheQueryFieldWasFocused() {
+        val restoration = StateRestorationTester(compose)
+        start(restoration = restoration)
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("terminal").assertIsFocused().performImeAction()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("terminal").assertIsNotFocused()
+    }
+
+    @Test
+    fun savesSearchResultsAndRemovesBookmarksWithoutOpeningDiscussion() {
+        start()
+        val preferences = compose.activity.getSharedPreferences("instrumented", 0)
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
+        waitForStory(story)
+        compose.onNodeWithContentDescription("Bookmark: ${story.title}").performClick()
+        compose.onNodeWithText(story.title)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Bookmarks").performClick()
+        compose.onNodeWithText(story.title).assertIsDisplayed()
+        check(UserStore(preferences).settings.value.bookmarks.single().id == story.id)
+
+        compose.onNodeWithContentDescription("Remove bookmark: ${story.title}").performClick()
+        compose.onNodeWithText(story.title).assertDoesNotExist()
+        check(UserStore(preferences).settings.value.bookmarks.isEmpty())
+    }
+
+    @Test
+    fun closingBookmarksReturnsToCurrentFeedWhenCategoryMemoryIsOff() {
+        start(initialSettings = UserSettings(rememberCategory = false, lastCategory = Category.ASK))
+        compose.onNodeWithText("Top").assertIsSelected()
+        compose.onNodeWithContentDescription("Bookmarks").performClick()
+        compose.onNodeWithContentDescription("Bookmarks").performClick()
+        compose.onNodeWithText("Top").assertIsSelected()
     }
 
     @Test
@@ -236,6 +360,15 @@ class BrowsingTest {
         compose.onNodeWithText("Retry").performClick()
         compose.onNodeWithText("A root comment").assertIsDisplayed()
         check(story.id in UserStore(preferences).settings.value.readStories)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText(story.title)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Read"))
+
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Dim read stories").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText(story.title)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Read"))
     }
 
     @Test
@@ -261,7 +394,7 @@ class BrowsingTest {
     @Test
     fun aNewModelRestoresTheDiscussionAndItsSearch() {
         val store = freshStore()
-        val source = fakeSource(distinguishSearchOrder = true)
+        val source = fakeSource()
         val savedState = SavedStateHandle()
         val model = compose.runOnUiThread { mutableStateOf(HackersViewModel(source, store, savedState)) }
         compose.setContent { HackersApp(model.value) }
@@ -269,7 +402,8 @@ class BrowsingTest {
         compose.onNodeWithText("Newest").performClick()
         compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
         compose.onNodeWithText("Search Hacker News").performImeAction()
-        compose.onNodeWithText("Newest terminal story").performClick()
+        waitForStory(newestStory)
+        compose.onNodeWithText(newestStory.title).performClick()
         compose.onNodeWithText("A root comment").assertIsDisplayed()
 
         compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
@@ -277,18 +411,20 @@ class BrowsingTest {
         compose.onNodeWithText("A root comment").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Newest").assertIsSelected()
-        compose.onNodeWithText("Newest terminal story").assertIsDisplayed()
+        compose.onNodeWithText("terminal").assertIsNotFocused()
+        compose.onNodeWithText(newestStory.title).assertIsDisplayed()
         compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
         compose.onNodeWithText("A root comment").assertDoesNotExist()
     }
 
     @Test
     fun returnsToBookmarksAfterRestoringADiscussion() {
-        val store = freshStore().apply { update { it.copy(bookmarks = listOf(story)) } }
+        val store = freshStore().apply { update { it.copy(bookmarks = listOf(story), rememberCategory = false) } }
         val source = fakeSource()
         val savedState = SavedStateHandle()
         val model = compose.runOnUiThread { mutableStateOf(HackersViewModel(source, store, savedState)) }
         compose.setContent { HackersApp(model.value) }
+        compose.onNodeWithText("Ask").performClick()
         compose.onNodeWithContentDescription("Bookmarks").performClick()
         compose.onNodeWithText(story.title).performClick()
         compose.onNodeWithText("A root comment").assertIsDisplayed()
@@ -298,6 +434,9 @@ class BrowsingTest {
         compose.onNodeWithText("A root comment").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Bookmarks").assertIsDisplayed()
+        compose.onNodeWithText(story.title).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Bookmarks").performClick()
+        compose.onNodeWithText("Ask").assertIsSelected()
         compose.onNodeWithText(story.title).assertIsDisplayed()
     }
 
@@ -433,6 +572,9 @@ class BrowsingTest {
         check(persisted.theme == ThemeMode.DARK)
         check(persisted.compact)
     }
+    private fun waitForStory(story: Story) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(story.title).fetchSemanticsNodes().isNotEmpty() }
+    }
 
     private fun start(
         failFirstDiscussion: Boolean = false,
@@ -441,13 +583,19 @@ class BrowsingTest {
         longDiscussion: Boolean = false,
         interruptFirstDiscussion: Boolean = false,
         interruptFirstAppend: Boolean = false,
+        initialSettings: UserSettings = UserSettings(),
+        restoration: StateRestorationTester? = null,
+        moreSearchResults: List<Story> = emptyList(),
     ): UserStore = startWith(
         fakeSource(
             failFirstDiscussion, failAskRefresh, feedTail,
             longDiscussion = longDiscussion,
             interruptFirstDiscussion = interruptFirstDiscussion,
             interruptFirstAppend = interruptFirstAppend,
+            moreSearchResults = moreSearchResults,
         ),
+        initialSettings,
+        restoration,
     )
 
     private fun freshStore(): UserStore {
@@ -460,10 +608,10 @@ class BrowsingTest {
         failFirstDiscussion: Boolean = false,
         failAskRefresh: Boolean = false,
         feedTail: List<Story> = emptyList(),
-        distinguishSearchOrder: Boolean = false,
         longDiscussion: Boolean = false,
         interruptFirstDiscussion: Boolean = false,
         interruptFirstAppend: Boolean = false,
+        moreSearchResults: List<Story> = emptyList(),
     ): NewsSource =
         object : NewsSource {
             private var shouldFail = failFirstDiscussion
@@ -529,16 +677,22 @@ class BrowsingTest {
                 )
             }
 
-            override suspend fun search(query: String, newest: Boolean, page: Int): SearchPage {
-                val result = if (distinguishSearchOrder && newest) story.copy(title = "Newest terminal story") else story
-                return SearchPage(if (query == "terminal") listOf(result) else emptyList(), null)
-            }
+            override suspend fun search(query: String, newest: Boolean, page: Int) =
+                SearchPage(
+                    if (query == "terminal") listOf(if (newest) newestStory else story) + moreSearchResults else emptyList(),
+                    null,
+                )
         }
 
-    private fun startWith(source: NewsSource): UserStore {
-        val store = freshStore()
+    private fun startWith(
+        source: NewsSource,
+        initialSettings: UserSettings = UserSettings(),
+        restoration: StateRestorationTester? = null,
+    ): UserStore {
+        val store = freshStore().apply { update { initialSettings } }
         val model = compose.runOnUiThread { HackersViewModel(source, store) }
-        compose.setContent { HackersApp(model) }
+        if (restoration == null) compose.setContent { HackersApp(model) }
+        else restoration.setContent { HackersApp(model) }
         return store
     }
 }

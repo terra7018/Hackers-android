@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,11 +22,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -38,15 +43,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -60,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 
 private val ReadableWidth = 760.dp
 
@@ -106,9 +116,10 @@ fun FeedScreen(
                 listState = listStates.getValue(category),
                 openStory = openStory,
                 openArticle = openArticle,
+                toggleBookmark = model::toggleBookmark,
                 load = model::loadFeed,
                 onRefresh = if (category == Category.BOOKMARKS) null else ({ model.loadFeed() }),
-                empty = if (category == Category.BOOKMARKS) "No bookmarks yet. Save a story from its discussion." else "No stories in this feed.",
+                empty = if (category == Category.BOOKMARKS) "No bookmarks yet. Save stories using the heart icon." else "No stories in this feed.",
             )
         }
     }
@@ -122,80 +133,92 @@ fun SearchScreen(
     modifier: Modifier,
     openStory: (Story) -> Unit,
     openArticle: (Story) -> Unit,
+    autoFocus: Boolean,
+    onSearchFocusChanged: (Boolean) -> Unit,
+    showSortInHeader: Boolean,
 ) {
-    var input by rememberSaveable { mutableStateOf(model.searchQuery) }
+    val query = model.searchQuery.trim()
     val focus = LocalFocusManager.current
-    val largeFont = LocalDensity.current.fontScale >= 1.4f
-    fun submit() {
-        if (input.isNotBlank()) {
-            focus.clearFocus()
-            model.search(input)
+    val windowInfo = LocalWindowInfo.current
+    val searchField = remember { FocusRequester() }
+    val scrollHeader = LocalDensity.current.fontScale >= 1.4f
+    var focusOnEntry by remember { mutableStateOf(autoFocus) }
+    LaunchedEffect(Unit) {
+        if (focusOnEntry && scrollHeader) {
+            listState.scrollToItem(0)
         }
     }
-    StoryList(
-        page = model.searchResults,
-        settings = settings,
-        listState = listState,
-        openStory = openStory,
-        openArticle = openArticle,
-        load = { append -> model.search(model.searchQuery, append = append) },
-        onRefresh = null,
-        empty = if (model.searchQuery.isEmpty()) "Search Hacker News stories by keyword." else "No matching stories.",
-        modifier = modifier,
-        header = {
-            BoxWithConstraints(
-                Modifier.widthIn(max = ReadableWidth).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            ) {
-                val stackSubmit = largeFont && maxWidth < 560.dp
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (stackSubmit) {
-                        OutlinedTextField(
-                            input, { input = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Search Hacker News") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { submit() }),
-                        )
-                        Button(
-                            onClick = ::submit,
-                            enabled = input.isNotBlank(),
-                            modifier = Modifier.align(Alignment.End),
-                        ) { Text("Search") }
-                    } else {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                input, { input = it },
-                                modifier = Modifier.weight(1f),
-                                label = { Text("Search Hacker News") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { submit() }),
-                            )
-                            Button(onClick = ::submit, enabled = input.isNotBlank()) { Text("Search") }
-                        }
-                    }
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(false to "Popular", true to "Newest").forEach { (newest, label) ->
-                            FilterChip(
-                                selected = newest == model.newestFirst,
-                                onClick = { model.search(model.searchQuery, newest) },
-                                label = { Text(label) },
-                                modifier = Modifier.semantics { role = Role.RadioButton },
-                            )
-                        }
-                    }
-                }
+    val header: @Composable () -> Unit = {
+        var fieldFocused by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            if (focusOnEntry) {
+                snapshotFlow { windowInfo.isWindowFocused }.first { it }
+                searchField.requestFocus()
+                focusOnEntry = false
             }
-        },
-    )
+        }
+        Column(
+            Modifier.widthIn(max = ReadableWidth).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                model.searchQuery, model::updateSearchQuery,
+                modifier = Modifier.fillMaxWidth()
+                    .focusRequester(searchField).onFocusChanged {
+                        if (fieldFocused != it.isFocused) {
+                            fieldFocused = it.isFocused
+                            if (windowInfo.isWindowFocused) onSearchFocusChanged(fieldFocused)
+                        }
+                    },
+                label = { Text("Search Hacker News") },
+                trailingIcon = if (model.searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = {
+                            model.updateSearchQuery("")
+                            searchField.requestFocus()
+                        }) { Icon(Icons.Filled.Close, "Clear search") }
+                    }
+                } else null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            )
+            if (showSortInHeader) SearchSortOptions(model.newestFirst, model::updateSearchSort)
+        }
+    }
+    Column(modifier.imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!scrollHeader) header()
+        StoryList(
+            page = model.searchResults,
+            settings = settings,
+            listState = listState,
+            openStory = openStory,
+            openArticle = openArticle,
+            toggleBookmark = model::toggleBookmark,
+            load = model::loadSearch,
+            onRefresh = null,
+            empty = if (query.isEmpty()) "Search Hacker News stories by keyword." else "No matching stories.",
+            header = if (scrollHeader) header else null,
+            paginationKey = query to model.newestFirst,
+        )
+    }
+}
+
+@Composable
+internal fun SearchSortOptions(newestFirst: Boolean, updateSort: (Boolean) -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(false to "Popular", true to "Newest").forEach { (newest, label) ->
+            FilterChip(
+                selected = newest == newestFirst,
+                onClick = { updateSort(newest) },
+                label = { Text(label) },
+                modifier = Modifier.semantics { role = Role.RadioButton },
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -206,11 +229,13 @@ private fun StoryList(
     listState: LazyListState = rememberLazyListState(),
     openStory: (Story) -> Unit,
     openArticle: (Story) -> Unit,
+    toggleBookmark: (Story) -> Unit,
     load: (Boolean) -> Unit,
     onRefresh: (() -> Unit)?,
     empty: String,
     modifier: Modifier = Modifier.fillMaxSize(),
     header: (@Composable () -> Unit)? = null,
+    paginationKey: Any? = null,
 ) {
     val content: @Composable () -> Unit = {
         if (page.items.isEmpty() && header == null) {
@@ -222,7 +247,7 @@ private fun StoryList(
         } else {
             val currentPage by rememberUpdatedState(page)
             val currentLoad by rememberUpdatedState(load)
-            LaunchedEffect(listState) {
+            LaunchedEffect(listState, paginationKey) {
                 snapshotFlow {
                     val info = listState.layoutInfo
                     val total = info.totalItemsCount
@@ -289,11 +314,12 @@ private fun StoryList(
                         }
                         return@LazyColumn
                     }
+                    val bookmarkedIds = settings.bookmarks.mapTo(mutableSetOf(), Story::id)
                     items(page.items, key = Story::id) { story ->
                         Column(Modifier.widthIn(max = ReadableWidth).fillMaxWidth()) {
                             StoryEntry(
                                 story, settings.compact, story.id in settings.readStories, settings.dimRead,
-                                { openStory(story) }, { openArticle(story) },
+                                story.id in bookmarkedIds, { openStory(story) }, { openArticle(story) }, { toggleBookmark(story) },
                             )
                             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                         }
@@ -330,8 +356,10 @@ private fun StoryEntry(
     compact: Boolean,
     read: Boolean,
     dimRead: Boolean,
+    bookmarked: Boolean,
     openStory: () -> Unit,
     openArticle: () -> Unit,
+    toggleBookmark: () -> Unit,
 ) {
     val dimmed = read && dimRead
     Column(
@@ -399,6 +427,14 @@ private fun StoryEntry(
                 ) {
                     Text("Read article", Modifier.clearAndSetSemantics {})
                 }
+            }
+            val bookmarkAction = if (bookmarked) "Remove bookmark" else "Bookmark"
+            IconButton(
+                onClick = toggleBookmark,
+                modifier = Modifier.align(Alignment.CenterVertically)
+                    .semantics { contentDescription = "$bookmarkAction: ${story.title}" },
+            ) {
+                Icon(if (bookmarked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, contentDescription = null)
             }
         }
     }

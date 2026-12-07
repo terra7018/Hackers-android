@@ -12,6 +12,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
@@ -86,6 +87,12 @@ class HackersViewModel(
         private set
     var discussion by mutableStateOf<DiscussionUi?>(null)
         private set
+    private var lastFeedCategory = if (category == Category.BOOKMARKS) {
+        val savedCategory = savedState.get<Any>("bookmarkReturnCategory")
+        Category.entries.firstOrNull { it.path != null && it.name == savedCategory }
+            ?: store.settings.value.takeIf { it.rememberCategory }?.lastCategory
+            ?: Category.TOP
+    } else category
     private val feedJobs = mutableMapOf<Category, Job>()
     private var searchJob: Job? = null
     private var discussionJob: Job? = null
@@ -93,7 +100,7 @@ class HackersViewModel(
 
     init {
         loadFeed()
-        if (searchQuery.isNotEmpty()) search(searchQuery)
+        if (searchQuery.isNotBlank()) loadSearch(append = false)
         (savedState.get<Any>("discussionId") as? Long)?.takeIf { it > 0 }?.let { id ->
             (savedState.get<Any>("discussionBackStack") as? LongArray)?.forEach { previousId ->
                 if (previousId > 0) previousDiscussions.addLast(DiscussionEntry(previousId))
@@ -105,13 +112,26 @@ class HackersViewModel(
     fun feedRefreshVersion(category: Category): Int = feeds[category]?.refreshVersion ?: 0
 
     fun selectCategory(selected: Category) {
-        if (category == selected) return
+        if (category == selected || selected == Category.BOOKMARKS) return
         category = selected
-        savedState["showBookmarks"] = selected == Category.BOOKMARKS
-        if (selected != Category.BOOKMARKS) store.update { it.copy(lastCategory = selected) }
+        lastFeedCategory = selected
+        store.update { it.copy(lastCategory = selected) }
         val cached = feeds[selected]
-        if (selected.path != null && (cached == null || (cached.items.isEmpty() && !cached.loading))) {
+        if (cached == null || (cached.items.isEmpty() && !cached.loading)) {
             loadFeed()
+        }
+    }
+
+    fun toggleBookmarks() {
+        if (category == Category.BOOKMARKS) {
+            category = lastFeedCategory
+            savedState["showBookmarks"] = false
+            savedState.remove<Any>("bookmarkReturnCategory")
+            if (category !in feeds) loadFeed()
+        } else {
+            savedState["bookmarkReturnCategory"] = lastFeedCategory.name
+            savedState["showBookmarks"] = true
+            category = Category.BOOKMARKS
         }
     }
 
@@ -150,21 +170,35 @@ class HackersViewModel(
         }
     }
 
-    fun search(query: String, newest: Boolean = newestFirst, append: Boolean = false) {
+    fun updateSearchQuery(query: String) {
+        val previous = searchQuery.trim()
+        searchQuery = query
+        savedState["searchQuery"] = query
+        if (previous != query.trim()) loadSearch(append = false, debounce = true)
+    }
+
+    fun updateSearchSort(newest: Boolean) {
+        if (newestFirst == newest) return
+        newestFirst = newest
+        savedState["newestFirst"] = newest
+        loadSearch(false)
+    }
+
+    fun loadSearch(append: Boolean) = loadSearch(append, debounce = false)
+
+    private fun loadSearch(append: Boolean, debounce: Boolean) {
         val previous = if (append) searchResults else Page()
         val pageNumber = if (append) previous.next else 0
         if (append && (pageNumber == null || searchResults.loading)) return
         searchJob?.cancel()
-        searchQuery = query.trim()
-        newestFirst = newest
-        savedState["searchQuery"] = searchQuery
-        savedState["newestFirst"] = newestFirst
-        searchResults = previous.copy(loading = searchQuery.isNotEmpty(), error = false)
-        if (searchQuery.isEmpty() || pageNumber == null) return
-        val submittedQuery = searchQuery
+        val query = searchQuery.trim()
+        val newest = newestFirst
+        searchResults = previous.copy(loading = query.isNotEmpty(), error = false)
+        if (query.isEmpty() || pageNumber == null) return
         searchJob = viewModelScope.launch {
             try {
-                val page = source.search(submittedQuery, newest, pageNumber)
+                if (debounce) delay(300)
+                val page = source.search(query, newest, pageNumber)
                 searchResults = Page((previous.items + page.stories).distinctBy(Story::id), page.nextPage)
             } catch (error: CancellationException) {
                 throw error

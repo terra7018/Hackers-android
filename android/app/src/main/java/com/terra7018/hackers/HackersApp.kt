@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -17,6 +18,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -48,11 +50,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
@@ -103,7 +107,13 @@ fun HackersApp(model: HackersViewModel) {
     val context = LocalContext.current
     val settings by model.store.settings
     var screen by rememberSaveable { mutableStateOf(Screen.FEED) }
+    var searchFieldFocused by rememberSaveable(stateSaver = Saver({ it }, { it })) {
+        mutableStateOf(false)
+    }
     val discussion = model.discussion
+    LaunchedEffect(discussion != null) {
+        if (discussion != null) searchFieldFocused = false
+    }
     val feedListStates = Category.entries.associateWith { category ->
         key(category) {
             remember(model.feedRefreshVersion(category)) { LazyListState() }
@@ -143,12 +153,16 @@ fun HackersApp(model: HackersViewModel) {
         }
     }
     MaterialTheme(colorScheme = if (useDark) dark else light) {
-        val fontScale = LocalDensity.current.fontScale
+        val density = LocalDensity.current
+        val fontScale = density.fontScale
+        val configuration = LocalConfiguration.current
         val showBrandSubtitle = discussion == null && screen == Screen.FEED
-        val topBarHeight = if (showBrandSubtitle && fontScale > 1.15f) {
-            (64f * fontScale.coerceAtMost(1.75f)).dp
-        } else {
-            TopAppBarDefaults.TopAppBarExpandedHeight
+        val compactSearch = discussion == null && screen == Screen.SEARCH &&
+            configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 480
+        val topBarHeight = when {
+            showBrandSubtitle && fontScale > 1.15f -> (64f * fontScale.coerceAtMost(1.75f)).dp
+            compactSearch -> 48.dp
+            else -> TopAppBarDefaults.TopAppBarExpandedHeight
         }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -200,17 +214,18 @@ fun HackersApp(model: HackersViewModel) {
                             IconButton(onClick = { context.share("$HN/item?id=${discussion.id}") }) {
                                 Icon(Icons.Filled.Share, "Share discussion")
                             }
+                        } else if (compactSearch) {
+                            SearchSortOptions(model.newestFirst, model::updateSearchSort)
                         } else if (screen == Screen.FEED) {
                             if (model.category != Category.BOOKMARKS) {
                                 IconButton(onClick = { model.loadFeed() }) { Icon(Icons.Filled.Refresh, "Refresh") }
                             }
-                            IconButton(onClick = { screen = Screen.SEARCH }) { Icon(Icons.Filled.Search, "Search") }
+                            IconButton(onClick = {
+                                searchFieldFocused = true
+                                screen = Screen.SEARCH
+                            }) { Icon(Icons.Filled.Search, "Search") }
                             IconButton(
-                                onClick = {
-                                    model.selectCategory(if (model.category == Category.BOOKMARKS) {
-                                        settings.lastCategory
-                                    } else Category.BOOKMARKS)
-                                },
+                                onClick = model::toggleBookmarks,
                                 modifier = Modifier.semantics {
                                     stateDescription = if (model.category == Category.BOOKMARKS) "Selected" else "Not selected"
                                 },
@@ -226,7 +241,7 @@ fun HackersApp(model: HackersViewModel) {
                 )
             },
         ) { padding ->
-            val modifier = Modifier.fillMaxSize().padding(padding)
+            val modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
             val openStory: (Story) -> Unit = { model.openDiscussion(it.id, it) }
             val openArticle: (Story) -> Unit = { story ->
                 story.articleUrl?.let { url ->
@@ -245,7 +260,12 @@ fun HackersApp(model: HackersViewModel) {
                     load = model::loadDiscussion,
                 )
                 screen == Screen.SETTINGS -> SettingsScreen(settings, model.store::update, modifier)
-                screen == Screen.SEARCH -> SearchScreen(model, settings, searchListState, modifier, openStory, openArticle)
+                screen == Screen.SEARCH -> SearchScreen(
+                    model, settings, searchListState, modifier, openStory, openArticle,
+                    autoFocus = searchFieldFocused,
+                    onSearchFocusChanged = { searchFieldFocused = it },
+                    showSortInHeader = !compactSearch,
+                )
                 else -> FeedScreen(model, settings, feedListStates, modifier, openStory, openArticle)
             }
         }

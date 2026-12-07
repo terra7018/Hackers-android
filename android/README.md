@@ -18,7 +18,7 @@ not included.
 
 If refreshing fails, the feed keeps the stories already on screen so you can
 keep browsing and retry when connected. Android can restore your Bookmarks
-screen, open discussion, and submitted search (including its sort) if the
+screen, open discussion, and current search (including its sort) if the
 system reclaims the app's process. It reloads live content from the network;
 feeds, search results, and comments aren't cached on disk.
 
