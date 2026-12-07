@@ -19,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -65,12 +66,28 @@ fun FeedScreen(
                     )
                 }
             }
+            when (model.feedRefresh) {
+                FeedRefresh.IDLE -> Unit
+                FeedRefresh.LOADING -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                FeedRefresh.FAILED -> Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Couldn’t refresh. Showing previously loaded stories.",
+                        Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { model.loadFeed() }) { Text("Retry") }
+                }
+            }
         }
         key(category) {
             StoryList(
                 if (category == Category.BOOKMARKS) Page<Story, String>(items = settings.bookmarks) else model.feed,
                 settings, openStory, openArticle, model::loadFeed,
                 if (category == Category.BOOKMARKS) "No bookmarks yet. Save a story from its discussion." else "No stories in this feed.",
+                canLoadMore = model.feedRefresh != FeedRefresh.LOADING,
             )
         }
     }
@@ -135,6 +152,7 @@ private fun StoryList(
     openArticle: (Story) -> Unit,
     load: (Boolean) -> Unit,
     empty: String,
+    canLoadMore: Boolean = true,
 ) {
     if (page.items.isEmpty()) {
         when {
@@ -153,7 +171,7 @@ private fun StoryList(
             )
             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
         }
-        if (page.loading || page.error || page.next != null) {
+        if (canLoadMore && (page.loading || page.error || page.next != null)) {
             item { PageFooter(page, "Load more stories") { load(true) } }
         }
     }

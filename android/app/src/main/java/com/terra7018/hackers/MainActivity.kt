@@ -5,15 +5,21 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 
 class MainActivity : ComponentActivity() {
     private val model by lazy {
-        ViewModelProvider(this, object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                HackersViewModel(HackerNews(), UserStore(getSharedPreferences("hackers", MODE_PRIVATE))) as T
+        ViewModelProvider(this, viewModelFactory {
+            initializer {
+                HackersViewModel(
+                    HackerNews(),
+                    UserStore(getSharedPreferences("hackers", MODE_PRIVATE)),
+                    createSavedStateHandle(),
+                )
+            }
         })[HackersViewModel::class.java]
     }
 

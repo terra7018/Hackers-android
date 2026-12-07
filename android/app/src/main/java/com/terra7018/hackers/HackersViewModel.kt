@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
@@ -13,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+enum class FeedRefresh { IDLE, LOADING, FAILED }
 
 data class UserSettings(
     val bookmarks: List<Story> = emptyList(),
@@ -58,18 +60,24 @@ data class DiscussionUi(
     val collapsed: Set<Long> = emptySet(),
 )
 
-class HackersViewModel(private val source: NewsSource, val store: UserStore) : ViewModel() {
+class HackersViewModel(
+    private val source: NewsSource,
+    val store: UserStore,
+    private val savedState: SavedStateHandle = SavedStateHandle(),
+) : ViewModel() {
     var category by mutableStateOf(
         store.settings.value.takeIf { it.rememberCategory }?.lastCategory ?: Category.TOP,
     )
         private set
     var feed by mutableStateOf(Page<Story, String>())
         private set
+    var feedRefresh by mutableStateOf(FeedRefresh.IDLE)
+        private set
     var searchResults by mutableStateOf(Page<Story, Int>())
         private set
-    var searchQuery by mutableStateOf("")
+    var searchQuery by mutableStateOf(savedState.get<String>("searchQuery").orEmpty())
         private set
-    var newestFirst by mutableStateOf(false)
+    var newestFirst by mutableStateOf(savedState.get<Boolean>("newestFirst") ?: false)
         private set
     var discussion by mutableStateOf<DiscussionUi?>(null)
         private set
@@ -79,30 +87,40 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
 
     init {
         loadFeed()
+        if (searchQuery.isNotEmpty()) search(searchQuery)
+        savedState.get<Long>("discussionId")?.let { id ->
+            openDiscussion(id, store.settings.value.bookmarks.firstOrNull { it.id == id })
+        }
     }
 
     fun selectCategory(selected: Category) {
         if (category == selected) return
         category = selected
         if (selected != Category.BOOKMARKS) store.update { it.copy(lastCategory = selected) }
+        feed = Page()
         loadFeed()
     }
 
     fun loadFeed(append: Boolean = false) {
-        val previous = if (append) feed else Page()
+        val refresh = !append && feed.items.isNotEmpty()
+        val previous = if (append || refresh) feed else Page()
         val url = if (append) previous.next else category.path?.let { "$HN/$it" }
-        if (append && (url == null || feed.loading)) return
+        if (append && (url == null || feed.loading || feedRefresh == FeedRefresh.LOADING)) return
         feedJob?.cancel()
-        feed = previous.copy(loading = url != null, error = false)
+        if (!append) feedRefresh = if (refresh) FeedRefresh.LOADING else FeedRefresh.IDLE
+        feed = previous.copy(loading = !refresh && url != null, error = false)
         if (url == null) return
         feedJob = viewModelScope.launch {
             try {
                 val page = source.feed(url)
-                feed = Page((previous.items + page.stories).distinctBy(Story::id), page.nextUrl)
+                val stories = if (append) previous.items + page.stories else page.stories
+                feed = Page(stories.distinctBy(Story::id), page.nextUrl)
+                if (refresh) feedRefresh = FeedRefresh.IDLE
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                feed = previous.copy(loading = false, error = true)
+                if (refresh) feedRefresh = FeedRefresh.FAILED
+                else feed = previous.copy(loading = false, error = true)
             }
         }
     }
@@ -114,6 +132,8 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
         searchJob?.cancel()
         searchQuery = query.trim()
         newestFirst = newest
+        savedState["searchQuery"] = searchQuery
+        savedState["newestFirst"] = newestFirst
         searchResults = previous.copy(loading = searchQuery.isNotEmpty(), error = false)
         if (searchQuery.isEmpty() || pageNumber == null) return
         val submittedQuery = searchQuery
@@ -131,12 +151,14 @@ class HackersViewModel(private val source: NewsSource, val store: UserStore) : V
 
     fun openDiscussion(id: Long, story: Story? = null) {
         if (discussion?.id == id) return
+        savedState["discussionId"] = id
         discussion = DiscussionUi(id, story)
         loadDiscussion()
     }
 
     fun closeDiscussion() {
         discussionJob?.cancel()
+        savedState.remove<Long>("discussionId")
         discussion = null
     }
 

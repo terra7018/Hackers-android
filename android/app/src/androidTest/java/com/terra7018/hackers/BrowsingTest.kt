@@ -1,13 +1,16 @@
 package com.terra7018.hackers
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.SavedStateHandle
 import org.junit.Rule
 import org.junit.Test
 import java.io.IOException
@@ -60,15 +63,74 @@ class BrowsingTest {
         check(story.id in UserStore(preferences).settings.value.readStories)
     }
 
-    private fun start(failFirstDiscussion: Boolean = false): UserStore {
+    @Test
+    fun failedRefreshKeepsStoriesReadableAndRetryReplacesThem() {
+        start(failAskRefresh = true)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Refresh").performClick()
+
+        compose.onNodeWithText("Couldn’t refresh. Showing previously loaded stories.").assertIsDisplayed()
+        compose.onNodeWithText(story.title).assertIsDisplayed().performClick()
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Retry").performClick()
+
+        compose.onNodeWithText("Updated terminal stories").assertIsDisplayed()
+        compose.onNodeWithText(story.title).assertDoesNotExist()
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+    }
+
+    @Test
+    fun aNewModelRestoresTheDiscussionAndItsSearch() {
+        val store = freshStore()
+        val source = fakeSource()
+        val savedState = SavedStateHandle()
+        val model = compose.runOnUiThread { mutableStateOf(HackersViewModel(source, store, savedState)) }
+        compose.setContent { HackersApp(model.value) }
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Newest").performClick()
+        compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
+        compose.onNodeWithText("Search Hacker News").performImeAction()
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+
+        compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
+
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Newest").assertIsSelected()
+        compose.onNodeWithText(story.title).assertIsDisplayed()
+        compose.runOnIdle { model.value = HackersViewModel(source, store, savedState) }
+        compose.onNodeWithText("A root comment").assertDoesNotExist()
+    }
+
+    private fun start(failFirstDiscussion: Boolean = false, failAskRefresh: Boolean = false): UserStore {
+        val store = freshStore()
+        val source = fakeSource(failFirstDiscussion, failAskRefresh)
+        val model = compose.runOnUiThread { HackersViewModel(source, store) }
+        compose.setContent { HackersApp(model) }
+        return store
+    }
+
+    private fun freshStore(): UserStore {
         val preferences = compose.activity.getSharedPreferences("instrumented", 0)
         preferences.edit().clear().commit()
-        val store = UserStore(preferences)
-        val source = object : NewsSource {
-            private var shouldFail = failFirstDiscussion
+        return UserStore(preferences)
+    }
 
-            override suspend fun feed(url: String) =
-                FeedPage(if (url.endsWith("/ask")) listOf(story) else emptyList(), null)
+    private fun fakeSource(failFirstDiscussion: Boolean = false, failAskRefresh: Boolean = false): NewsSource =
+        object : NewsSource {
+            private var shouldFail = failFirstDiscussion
+            private var askRequests = 0
+
+            override suspend fun feed(url: String): FeedPage {
+                if (!url.endsWith("/ask")) return FeedPage(emptyList(), null)
+                val request = ++askRequests
+                if (failAskRefresh && request == 2) throw IOException("Offline")
+                val result = if (failAskRefresh && request > 2) story.copy(title = "Updated terminal stories") else story
+                return FeedPage(listOf(result), null)
+            }
 
             override suspend fun discussion(url: String): DiscussionPage {
                 if (shouldFail) {
@@ -86,8 +148,4 @@ class BrowsingTest {
             override suspend fun search(query: String, newest: Boolean, page: Int) =
                 SearchPage(if (query == "terminal") listOf(story) else emptyList(), null)
         }
-        val model = compose.runOnUiThread { HackersViewModel(source, store) }
-        compose.setContent { HackersApp(model) }
-        return store
-    }
 }
