@@ -104,6 +104,25 @@ class BrowsingTest {
     }
 
     @Test
+    fun backFromCommentLinkResumesPendingPageWithoutExpandingCollapsedThreads() {
+        start(interruptFirstAppend = true)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithContentDescription("Collapse thread by alice").performClick()
+        compose.onNodeWithText("Load more comments").performClick()
+        compose.onNodeWithText("Load more comments").assertDoesNotExist()
+        compose.onNodeWithText("A comment from page two").assertDoesNotExist()
+
+        tapLink("Follow the", "linked discussion")
+        compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        compose.onNodeWithText("A comment from page two").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Expand thread by alice").assertIsDisplayed()
+        compose.onNodeWithText("A nested reply").assertDoesNotExist()
+    }
+
+    @Test
     fun rendersPreformattedCodeAndKeepsInlineFormatting() {
         openLongDiscussion()
         val text = compose.onNode(hasText("first", substring = true), useUnmergedTree = true)
@@ -300,11 +319,14 @@ class BrowsingTest {
         failFirstDiscussion: Boolean = false,
         longDiscussion: Boolean = false,
         interruptFirstDiscussion: Boolean = false,
+        interruptFirstAppend: Boolean = false,
     ): UserStore {
         val feedStory = if (interruptFirstDiscussion) story.copy(articleUrl = "$HN/item?id=10") else story
+        val nextPage = "$HN/item?id=${story.id}&p=2".takeIf { interruptFirstAppend }
         val source = object : NewsSource {
             private var shouldFail = failFirstDiscussion
             private var shouldSuspend = interruptFirstDiscussion
+            private var shouldSuspendAppend = interruptFirstAppend
 
             override suspend fun feed(url: String) =
                 FeedPage(if (url.endsWith("/ask")) listOf(feedStory) else emptyList(), null)
@@ -318,10 +340,24 @@ class BrowsingTest {
                     shouldSuspend = false
                     awaitCancellation()
                 }
-                if (longDiscussion) {
+                if (url == nextPage) {
+                    if (shouldSuspendAppend) {
+                        shouldSuspendAppend = false
+                        awaitCancellation()
+                    }
+                    return DiscussionPage(null, null,
+                        listOf(Comment(5, 0, "carol", "now", "A comment from page two")), null)
+                }
+                if (longDiscussion || interruptFirstAppend) {
                     val link = "<a href=\"$HN/item?id=10\">linked discussion</a>"
                     val comments = if (itemId(url) == 10L) {
                         listOf(Comment(10, 0, "carol", "now", "Linked discussion body"))
+                    } else if (interruptFirstAppend) {
+                        listOf(
+                            Comment(2, 0, "alice", "now", "A root comment"),
+                            Comment(3, 1, "bob", "now", "A nested reply"),
+                            Comment(4, 0, "carol", "now", "Follow the $link"),
+                        )
                     } else {
                         listOf(
                             Comment(2, 0, "alice", "now", "A root comment with a $link"),
@@ -332,7 +368,8 @@ class BrowsingTest {
                             Comment(id, 0, "carol", "now", if (id == 38L) "Further down is a $link" else "Comment $id")
                         }
                     }
-                    return DiscussionPage(story.takeIf { itemId(url) == it.id }, null, comments, null)
+                    val origin = story.takeIf { itemId(url) == it.id }
+                    return DiscussionPage(origin, null, comments, nextPage.takeIf { origin != null })
                 }
                 return DiscussionPage(
                     story, null, listOf(
