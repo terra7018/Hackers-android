@@ -140,18 +140,23 @@ private fun Element.cleanedBody(): String {
     return Jsoup.clean(copy.html(), baseUri(), textMarkup, Document.OutputSettings().prettyPrint(false)).trim()
 }
 
+private fun commentFrom(row: Element): Comment? {
+    val id = row.id().toLongOrNull() ?: return null
+    val indent = row.selectFirst(".ind")
+    val depth = indent?.attr("indent")?.toIntOrNull()
+        ?: (indent?.selectFirst("img")?.attr("width")?.toIntOrNull() ?: 0) / 40
+    val body = row.selectFirst(".commtext") ?: row.selectFirst(".comment")
+    return Comment(id, depth.coerceAtLeast(0), row.selectedText(".comhead a[href^=user]"),
+        row.selectedText(".comhead .age"), body?.cleanedBody().orEmpty())
+}
+
 fun parseDiscussion(html: String, url: String = HN): DiscussionPage {
     val document = Jsoup.parse(html, url)
     val story = document.selectFirst(".fatitem tr.athing:has(.titleline)")?.let(::storyFrom)
-    val comments = document.select("tr.comtr").mapNotNull { row ->
-        val id = row.id().toLongOrNull() ?: return@mapNotNull null
-        val indent = row.selectFirst(".ind")
-        val depth = indent?.attr("indent")?.toIntOrNull()
-            ?: (indent?.selectFirst("img")?.attr("width")?.toIntOrNull() ?: 0) / 40
-        val body = row.selectFirst(".commtext") ?: row.selectFirst(".comment")
-        Comment(id, depth.coerceAtLeast(0), row.selectedText(".comhead a[href^=user]"),
-            row.selectedText(".comhead .age"), body?.cleanedBody().orEmpty())
-    }
+    val target = document.selectFirst(".fatitem tr.athing:has(.comment)")?.let(::commentFrom)
+    val replies = document.select("tr.comtr").mapNotNull(::commentFrom)
+    val comments = if (target == null) replies
+    else listOf(target.copy(depth = 0)) + replies.map { it.copy(depth = it.depth + 1) }
     val body = document.selectFirst(".fatitem .toptext")?.cleanedBody()?.takeIf { it.isNotBlank() }
     return DiscussionPage(story, body, comments, document.nextPage())
 }

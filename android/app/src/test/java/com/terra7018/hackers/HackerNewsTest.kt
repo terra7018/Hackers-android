@@ -70,6 +70,30 @@ class HackerNewsTest {
     }
 
     @Test
+    fun parsesTheTargetOfAStandaloneCommentLinkWithOrWithoutReplies() {
+        val target = """
+            <table class="fatitem"><tr class="athing" id="31">
+              <td class="ind"></td>
+              <td><span class="comhead"><a href="user?id=alice">alice</a></span>
+                <div class="comment"><div class="commtext">Target comment</div></div>
+              </td></tr></table>
+        """
+        val replies = """
+            <table><tr class="athing comtr" id="32"><td><table><tr>
+              <td class="ind" indent="0"><img width="0"></td>
+              <td><div class="commtext">Reply</div></td>
+            </tr></table></td></tr></table>
+        """
+        val page = parseDiscussion(target)
+        assertNull(page.story)
+        assertEquals(listOf(Comment(31, 0, "alice", null, "Target comment")), page.comments)
+
+        val thread = parseDiscussion(target + replies)
+        assertEquals(listOf(31L to 0, 32L to 1), thread.comments.map { it.id to it.depth })
+        assertEquals(listOf(31L), projectComments(thread.comments, setOf(31L)).map { it.comment.id })
+    }
+
+    @Test
     fun searchSkipsIncompleteHitsAndDoesNotOfferASeparatePageAfterTheLast() {
         val page = parseSearch(
             """{"hits":[{"objectID":"120","title":"Android","points":12,"created_at":"2025-02-10T10:00:00Z"},
