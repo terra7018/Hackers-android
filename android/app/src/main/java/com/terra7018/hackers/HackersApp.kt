@@ -192,17 +192,22 @@ private fun Context.openWeb(url: String, external: Boolean) {
     if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) return
     val genericWebIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/"))
         .addCategory(Intent.CATEGORY_BROWSABLE)
-    val browsers = packageManager.queryIntentActivities(genericWebIntent, PackageManager.MATCH_DEFAULT_ONLY)
-        .map { it.activityInfo.packageName }.filterNot { it == packageName }
-    val defaultBrowser = genericWebIntent.resolveActivity(packageManager)?.packageName?.takeIf { it in browsers }
-        ?: browsers.firstOrNull()
-    val customTabsBrowser = if (external) null else CustomTabsClient.getPackageName(this, browsers)
+    val defaultBrowser = packageManager.resolveActivity(
+        genericWebIntent, PackageManager.MATCH_DEFAULT_ONLY or PackageManager.GET_RESOLVED_FILTER,
+    )?.takeIf { resolved ->
+        val filter = resolved.filter
+        resolved.activityInfo.packageName != packageName &&
+            filter?.countDataAuthorities() == 0 && filter.countDataSchemeSpecificParts() == 0
+    }
+        ?.activityInfo?.packageName
+    val customTabsBrowser = if (external || defaultBrowser == null) null
+    else CustomTabsClient.getPackageName(this, listOf(defaultBrowser), true)
     val browserIntent = if (customTabsBrowser == null) {
         Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
     } else CustomTabsIntent.Builder().setShowTitle(true).build().intent.apply { data = uri }
     try {
-        val target = customTabsBrowser ?: defaultBrowser ?: throw ActivityNotFoundException()
-        startActivity(browserIntent.setPackage(target))
+        (customTabsBrowser ?: defaultBrowser)?.let(browserIntent::setPackage)
+        startActivity(browserIntent)
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(this, "No browser is available.", Toast.LENGTH_SHORT).show()
     }
