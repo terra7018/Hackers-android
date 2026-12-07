@@ -1,7 +1,11 @@
 package com.terra7018.hackers
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -29,8 +33,12 @@ class BrowsingTest {
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
         compose.onNodeWithContentDescription("Collapse thread by alice").performClick()
         compose.onNodeWithText("A nested reply").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Expand thread by alice").performClick()
+        compose.onNodeWithContentDescription("Expand thread by alice")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 reply hidden"))
+            .performClick()
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Collapse thread by alice")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 
     @Test
@@ -139,6 +147,23 @@ class BrowsingTest {
         compose.onNodeWithText(refreshed.title).assertIsDisplayed()
     }
 
+    @Test
+    fun updatesSettingsPersistsThemeAndExposesSectionHeadings() {
+        val store = start()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and
+                SemanticsMatcher.expectValue(SemanticsProperties.Text, listOf(androidx.compose.ui.text.AnnotatedString("Appearance"))),
+        ).assertIsDisplayed()
+        compose.onNodeWithText("Dark").performClick()
+        compose.onNodeWithText("Dark").assertIsSelected()
+        compose.onNodeWithText("Compact feed").performClick()
+        check(store.settings.value.theme == ThemeMode.DARK)
+        check(store.settings.value.compact)
+        val persisted = UserStore(compose.activity.getSharedPreferences("instrumented", 0)).settings.value
+        check(persisted.theme == ThemeMode.DARK)
+        check(persisted.compact)
+    }
     private fun start(failFirstDiscussion: Boolean = false): UserStore {
         val source = object : NewsSource {
             private var shouldFail = failFirstDiscussion
