@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 class BrowsingTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -45,20 +46,42 @@ class BrowsingTest {
             .settings.value.bookmarks.single().id == story.id)
     }
 
-    private fun start(): UserStore {
+    @Test
+    fun failedDiscussionStaysUnreadAndSuccessfulRetryPersistsReadStatus() {
+        start(failFirstDiscussion = true)
+        val preferences = compose.activity.getSharedPreferences("instrumented", 0)
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("Couldn’t load this discussion.").assertIsDisplayed()
+        check(story.id !in UserStore(preferences).settings.value.readStories)
+
+        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("A root comment").assertIsDisplayed()
+        check(story.id in UserStore(preferences).settings.value.readStories)
+    }
+
+    private fun start(failFirstDiscussion: Boolean = false): UserStore {
         val preferences = compose.activity.getSharedPreferences("instrumented", 0)
         preferences.edit().clear().commit()
         val store = UserStore(preferences)
         val source = object : NewsSource {
+            private var shouldFail = failFirstDiscussion
+
             override suspend fun feed(url: String) =
                 FeedPage(if (url.endsWith("/ask")) listOf(story) else emptyList(), null)
 
-            override suspend fun discussion(url: String) = DiscussionPage(
-                story, null, listOf(
-                    Comment(2, 0, "alice", "now", "A root comment"),
-                    Comment(3, 1, "bob", "now", "A nested reply"),
-                ), null,
-            )
+            override suspend fun discussion(url: String): DiscussionPage {
+                if (shouldFail) {
+                    shouldFail = false
+                    throw IOException("Offline")
+                }
+                return DiscussionPage(
+                    story, null, listOf(
+                        Comment(2, 0, "alice", "now", "A root comment"),
+                        Comment(3, 1, "bob", "now", "A nested reply"),
+                    ), null,
+                )
+            }
 
             override suspend fun search(query: String, newest: Boolean, page: Int) =
                 SearchPage(if (query == "terminal") listOf(story) else emptyList(), null)
