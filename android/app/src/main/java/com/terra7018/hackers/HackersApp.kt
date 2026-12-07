@@ -85,9 +85,15 @@ fun HackersApp(model: HackersViewModel) {
     val discussion = model.discussion
     val feedListStates = remember { Category.entries.associateWith { LazyListState() } }
     val searchListState = rememberLazyListState()
+    var lastSearchQuery by rememberSaveable { mutableStateOf(model.searchQuery) }
+    var lastNewestFirst by rememberSaveable { mutableStateOf(model.newestFirst) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(model.searchQuery, model.newestFirst) {
-        searchListState.scrollToItem(0)
+        if (model.searchQuery != lastSearchQuery || model.newestFirst != lastNewestFirst) {
+            lastSearchQuery = model.searchQuery
+            lastNewestFirst = model.newestFirst
+            searchListState.scrollToItem(0)
+        }
     }
     val useDark = when (settings.theme) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
