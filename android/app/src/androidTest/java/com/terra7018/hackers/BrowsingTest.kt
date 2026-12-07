@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -76,10 +77,17 @@ class BrowsingTest {
     fun reopeningSearchFocusesTheExistingQuery() {
         start()
         compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Search Hacker News").assertIsFocused()
         compose.onNodeWithText("Search Hacker News").performTextInput("terminal")
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Search").performClick()
         compose.onNodeWithText("terminal").assertIsFocused()
+
+        waitForStory(story)
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("Discussion").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("terminal").assertIsNotFocused()
     }
 
     @Test

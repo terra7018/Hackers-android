@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -71,6 +72,7 @@ fun HackersApp(model: HackersViewModel) {
     val context = LocalContext.current
     val settings by model.store.settings
     var screen by rememberSaveable { mutableStateOf(Screen.FEED) }
+    var searchFocusRequested by remember { mutableStateOf(false) }
     val discussion = model.discussion
     val useDark = when (settings.theme) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -143,7 +145,10 @@ fun HackersApp(model: HackersViewModel) {
                             if (model.category != Category.BOOKMARKS) {
                                 IconButton(onClick = { model.loadFeed() }) { Icon(Icons.Filled.Refresh, "Refresh") }
                             }
-                            IconButton(onClick = { screen = Screen.SEARCH }) { Icon(Icons.Filled.Search, "Search") }
+                            IconButton(onClick = {
+                                searchFocusRequested = true
+                                screen = Screen.SEARCH
+                            }) { Icon(Icons.Filled.Search, "Search") }
                             IconButton(
                                 onClick = model::toggleBookmarks,
                                 modifier = Modifier.semantics {
@@ -177,7 +182,11 @@ fun HackersApp(model: HackersViewModel) {
                     load = model::loadDiscussion,
                 )
                 screen == Screen.SETTINGS -> SettingsScreen(settings, model.store::update, modifier)
-                screen == Screen.SEARCH -> SearchScreen(model, settings, modifier, openStory, openArticle)
+                screen == Screen.SEARCH -> SearchScreen(
+                    model, settings, modifier, openStory, openArticle,
+                    autoFocus = searchFocusRequested,
+                    onAutoFocusHandled = { searchFocusRequested = false },
+                )
                 else -> FeedScreen(model, settings, modifier, openStory, openArticle)
             }
         }

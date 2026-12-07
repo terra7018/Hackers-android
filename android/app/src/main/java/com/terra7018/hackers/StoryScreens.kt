@@ -91,12 +91,17 @@ fun SearchScreen(
     modifier: Modifier,
     openStory: (Story) -> Unit,
     openArticle: (Story) -> Unit,
+    autoFocus: Boolean,
+    onAutoFocusHandled: () -> Unit,
 ) {
     val query = model.searchQuery.trim()
     val focus = LocalFocusManager.current
     val searchField = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        searchField.requestFocus()
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            searchField.requestFocus()
+            onAutoFocusHandled()
+        }
     }
     Column(modifier.imePadding()) {
         OutlinedTextField(
