@@ -82,7 +82,7 @@ fun FeedScreen(
                 }
             }
         }
-        key(category) {
+        key(category, model.feedRefreshVersion) {
             StoryList(
                 if (category == Category.BOOKMARKS) Page<Story, String>(items = settings.bookmarks) else model.feed,
                 settings, openStory, openArticle, model::loadFeed,

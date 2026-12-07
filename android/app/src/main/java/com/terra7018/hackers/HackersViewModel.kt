@@ -74,6 +74,8 @@ class HackersViewModel(
         private set
     var feedRefresh by mutableStateOf(FeedRefresh.IDLE)
         private set
+    var feedRefreshVersion by mutableStateOf(0)
+        private set
     var searchResults by mutableStateOf(Page<Story, Int>())
         private set
     var searchQuery by mutableStateOf((savedState.get<Any>("searchQuery") as? String).orEmpty())
@@ -117,7 +119,10 @@ class HackersViewModel(
                 val page = source.feed(url)
                 val stories = if (append) previous.items + page.stories else page.stories
                 feed = Page(stories.distinctBy(Story::id), page.nextUrl)
-                if (refresh) feedRefresh = FeedRefresh.IDLE
+                if (refresh) {
+                    feedRefresh = FeedRefresh.IDLE
+                    feedRefreshVersion++
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
