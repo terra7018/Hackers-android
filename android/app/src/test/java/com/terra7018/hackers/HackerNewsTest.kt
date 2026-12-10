@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
+import java.io.UncheckedIOException
 import java.net.ConnectException
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -137,6 +138,7 @@ class HackerNewsTest {
             return when (val next = pending.removeFirst()) {
                 is Int -> throw HttpStatusException("HTTP error fetching URL", next, url)
                 is IOException -> throw next
+                is UncheckedIOException -> throw next
                 else -> next as String
             }
         }
@@ -170,6 +172,7 @@ class HackerNewsTest {
         val errors = listOf(
             SocketTimeoutException("timeout"), SocketException("Connection reset"),
             ConnectException("Connection refused"), UnknownHostException("news.ycombinator.com"),
+            UncheckedIOException(SocketTimeoutException("Read timed out")),
         )
         for (error in errors) {
             val network = ScriptedFetch(error, threadHtml)
@@ -189,7 +192,11 @@ class HackerNewsTest {
 
     @Test
     fun permanentFailuresAreNotRetried() {
-        for (response in listOf<Any>(404, 403, SSLHandshakeException("bad cert"), IOException("Stream closed"))) {
+        val failures = listOf<Any>(
+            404, 403, SSLHandshakeException("bad cert"), IOException("Stream closed"),
+            UncheckedIOException(IOException("Mark invalid")),
+        )
+        for (response in failures) {
             val network = ScriptedFetch(response, threadHtml)
             failure { network.source().discussion(threadUrl) }
             assertEquals(1, network.requests.size)

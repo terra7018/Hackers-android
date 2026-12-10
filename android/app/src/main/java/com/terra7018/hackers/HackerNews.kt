@@ -13,6 +13,7 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.safety.Safelist
 import java.io.IOException
+import java.io.UncheckedIOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URI
@@ -107,6 +108,11 @@ class HackerNews(
                 return fetch(url)
             } catch (error: IOException) {
                 if (!isTransient(error) || !backoff.hasNext()) throw error
+                pause(backoff.next())
+            } catch (error: UncheckedIOException) {
+                // Jsoup wraps failures while reading the response body.
+                val cause = error.cause ?: throw error
+                if (!isTransient(cause) || !backoff.hasNext()) throw cause
                 pause(backoff.next())
             }
         }
