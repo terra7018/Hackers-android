@@ -1,8 +1,22 @@
 package com.terra7018.hackers
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.jsoup.HttpStatusException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
 
 class HackerNewsTest {
     @Test
@@ -102,5 +116,129 @@ class HackerNewsTest {
         assertEquals(listOf(120L), page.stories.map { it.id })
         assertEquals("2025-02-10", page.stories.single().age)
         assertNull(page.nextPage)
+    }
+
+    private val threadUrl = "$HN/item?id=7"
+    private val threadHtml = """
+        <table class="fatitem"><tr class="athing" id="7"><td><span class="titleline">
+          <a href="https://example.org">Retried story</a></span></td></tr></table>
+        <table><tr class="athing comtr" id="8"><td><span class="comhead">
+          <a href="user?id=bob">bob</a></span><div class="commtext">Hello</div></td></tr></table>
+        <a class="morelink" href="item?id=7&amp;p=2">More</a>
+    """
+
+    private class ScriptedFetch(vararg responses: Any) {
+        private val pending = ArrayDeque(responses.toList())
+        val requests = mutableListOf<String>()
+        val pauses = mutableListOf<Long>()
+
+        fun fetch(url: String): String {
+            requests += url
+            return when (val next = pending.removeFirst()) {
+                is Int -> throw HttpStatusException("HTTP error fetching URL", next, url)
+                is IOException -> throw next
+                else -> next as String
+            }
+        }
+
+        fun source() = HackerNews(::fetch) { pauses += it }
+    }
+
+    private fun failure(block: suspend () -> Unit): Throwable {
+        try {
+            runBlocking { block() }
+        } catch (error: Throwable) {
+            return error
+        }
+        fail("Expected the request to fail")
+        throw AssertionError()
+    }
+
+    @Test
+    fun transientServerErrorsRecoverWithShortBackoff() {
+        for (status in listOf(408, 500, 502, 503, 504)) {
+            val network = ScriptedFetch(status, threadHtml)
+            val page = runBlocking { network.source().discussion(threadUrl) }
+            assertEquals("Retried story", page.story?.title)
+            assertEquals(listOf(threadUrl, threadUrl), network.requests)
+            assertEquals(listOf(400L), network.pauses)
+        }
+    }
+
+    @Test
+    fun transientNetworkErrorsRecover() {
+        val errors = listOf(
+            SocketTimeoutException("timeout"), SocketException("Connection reset"),
+            ConnectException("Connection refused"), UnknownHostException("news.ycombinator.com"),
+        )
+        for (error in errors) {
+            val network = ScriptedFetch(error, threadHtml)
+            assertEquals(1, runBlocking { network.source().discussion(threadUrl) }.comments.size)
+            assertEquals(2, network.requests.size)
+        }
+    }
+
+    @Test
+    fun persistentOutageGivesUpAfterTheThirdAttempt() {
+        val network = ScriptedFetch(503, 503, 503, threadHtml)
+        val error = failure { network.source().discussion(threadUrl) }
+        assertTrue(error is HttpStatusException && error.statusCode == 503)
+        assertEquals(3, network.requests.size)
+        assertEquals(listOf(400L, 1_000L), network.pauses)
+    }
+
+    @Test
+    fun permanentFailuresAreNotRetried() {
+        for (response in listOf<Any>(404, 403, SSLHandshakeException("bad cert"), IOException("Stream closed"))) {
+            val network = ScriptedFetch(response, threadHtml)
+            failure { network.source().discussion(threadUrl) }
+            assertEquals(1, network.requests.size)
+            assertTrue(network.pauses.isEmpty())
+        }
+    }
+
+    @Test
+    fun unavailableDiscussionIsNotRefetched() {
+        val network = ScriptedFetch("<html></html>", threadHtml)
+        val error = failure { network.source().discussion(threadUrl) }
+        assertEquals("Discussion unavailable.", error.message)
+        assertEquals(1, network.requests.size)
+    }
+
+    @Test
+    fun loadMorePageRetriesOnlyThatPage() {
+        val pageTwo = "$HN/item?id=7&p=2"
+        val network = ScriptedFetch(SocketException("Connection reset"), threadHtml.replace("id=\"8\"", "id=\"9\""))
+        val page = runBlocking { network.source().discussion(pageTwo) }
+        assertEquals(listOf(9L), page.comments.map { it.id })
+        assertEquals(listOf(pageTwo, pageTwo), network.requests)
+    }
+
+    @Test
+    fun cancellationDuringBackoffStopsRetrying() {
+        val requests = mutableListOf<String>()
+        val backingOff = CompletableDeferred<Unit>()
+        val source = HackerNews({ requests += it; throw SocketTimeoutException("timeout") }) {
+            backingOff.complete(Unit)
+            delay(it)
+        }
+        val error = failure {
+            runBlocking {
+                val load = async { source.discussion(threadUrl) }
+                backingOff.await()
+                load.cancel()
+                load.await()
+            }
+        }
+        assertTrue(error is CancellationException)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun nonHackerNewsUrlsAreRejectedWithoutFetching() {
+        val network = ScriptedFetch(threadHtml)
+        val error = failure { network.source().discussion("https://example.org/item?id=7") }
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(network.requests.isEmpty())
     }
 }

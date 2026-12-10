@@ -3,13 +3,20 @@ package com.terra7018.hackers
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+import org.jsoup.HttpStatusException
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.safety.Safelist
 import java.io.IOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -51,7 +58,27 @@ interface NewsSource {
     suspend fun search(query: String, newest: Boolean, page: Int): SearchPage
 }
 
-class HackerNews : NewsSource {
+private val discussionBackoffMillis = listOf(400L, 1_000L)
+private val transientStatuses = setOf(408, 500, 502, 503, 504)
+
+private fun download(url: String): String = Jsoup.connect(url)
+    .userAgent("HackersAndroid/1.0")
+    .timeout(15_000)
+    .ignoreContentType(true)
+    .execute()
+    .body()
+
+// SocketException covers lost connections and ConnectException / NoRouteToHostException.
+private fun isTransient(error: Throwable) = when (error) {
+    is HttpStatusException -> error.statusCode in transientStatuses
+    is SocketTimeoutException, is SocketException, is UnknownHostException -> true
+    else -> false
+}
+
+class HackerNews(
+    private val fetch: (String) -> String = ::download,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
+) : NewsSource {
     override suspend fun feed(url: String) = withContext(Dispatchers.IO) {
         requireHackerNewsUrl(url)
         parseFeed(fetch(url), url).also {
@@ -61,7 +88,7 @@ class HackerNews : NewsSource {
 
     override suspend fun discussion(url: String) = withContext(Dispatchers.IO) {
         requireHackerNewsUrl(url)
-        parseDiscussion(fetch(url), url).also {
+        parseDiscussion(fetchRetryingTransientErrors(url), url).also {
             if (it.story == null && it.comments.isEmpty()) throw IOException("Discussion unavailable.")
         }
     }
@@ -72,12 +99,18 @@ class HackerNews : NewsSource {
         parseSearch(fetch("https://hn.algolia.com/api/v1/$endpoint?tags=story&query=$encoded&page=$page"))
     }
 
-    private fun fetch(url: String): String = Jsoup.connect(url)
-        .userAgent("HackersAndroid/1.0")
-        .timeout(15_000)
-        .ignoreContentType(true)
-        .execute()
-        .body()
+    private suspend fun fetchRetryingTransientErrors(url: String): String {
+        val backoff = discussionBackoffMillis.iterator()
+        while (true) {
+            coroutineContext.ensureActive()
+            try {
+                return fetch(url)
+            } catch (error: IOException) {
+                if (!isTransient(error) || !backoff.hasNext()) throw error
+                pause(backoff.next())
+            }
+        }
+    }
 
     private fun requireHackerNewsUrl(url: String) {
         require(isHackerNewsUrl(url))

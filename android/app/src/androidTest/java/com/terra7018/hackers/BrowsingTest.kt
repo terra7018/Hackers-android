@@ -52,8 +52,10 @@ import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.jsoup.HttpStatusException
 import org.junit.Test
 import java.io.IOException
+import java.net.SocketException
 
 class BrowsingTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -524,6 +526,76 @@ class BrowsingTest {
         compose.onNodeWithText("Top").performClick()
         compose.onNodeWithText("Page two story").assertIsDisplayed()
         check(topFetches == 1)
+    }
+
+    @Test
+    fun transientCommentPageFailuresRecoverWithoutManualRetry() {
+        val pageOne = "$HN/item?id=${story.id}"
+        val pageTwo = "$pageOne&p=2"
+        val requests = mutableListOf<String>()
+        val failures = mutableMapOf(pageOne to 1, pageTwo to 1)
+        startWith(retryingSource(requests) { url ->
+            if (failures.getOrDefault(url, 0) > 0) {
+                failures[url] = failures.getValue(url) - 1
+                if (url == pageOne) throw HttpStatusException("Service unavailable", 503, url)
+                throw SocketException("Connection reset")
+            }
+            if (url == pageOne) threadHtml(2L to "A root comment", next = "item?id=${story.id}&amp;p=2")
+            else threadHtml(5L to "A comment from page two")
+        })
+
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        waitForText("A root comment")
+        compose.onNodeWithText("Couldn’t load this discussion.").assertDoesNotExist()
+
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Load more comments"))
+        compose.onNodeWithText("Load more comments").performClick()
+        waitForText("A comment from page two")
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+        compose.onNodeWithText("A root comment").assertExists()
+        assertEquals(listOf(pageOne, pageOne, pageTwo, pageTwo), requests.toList())
+    }
+
+    @Test
+    fun exhaustedCommentRetriesKeepTheManualRetry() {
+        val requests = mutableListOf<String>()
+        var outage = true
+        startWith(retryingSource(requests) { url ->
+            if (outage) throw HttpStatusException("Service unavailable", 503, url)
+            threadHtml(2L to "A root comment")
+        })
+
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        waitForText("Couldn’t load this discussion.")
+        assertEquals(3, requests.size)
+
+        outage = false
+        compose.onNodeWithText("Retry").performClick()
+        waitForText("A root comment")
+        assertEquals(4, requests.size)
+    }
+
+    private fun retryingSource(requests: MutableList<String>, respond: (String) -> String): NewsSource {
+        val network = HackerNews({ url -> synchronized(requests) { requests += url }; respond(url) })
+        return object : NewsSource {
+            override suspend fun feed(url: String) = FeedPage(listOf(story).takeIf { url.endsWith("/ask") }.orEmpty(), null)
+            override suspend fun discussion(url: String) = network.discussion(url)
+            override suspend fun search(query: String, newest: Boolean, page: Int) = SearchPage(emptyList(), null)
+        }
+    }
+
+    private fun threadHtml(comment: Pair<Long, String>, next: String? = null) = """
+        <table class="fatitem"><tr class="athing" id="${story.id}"><td><span class="titleline">
+          <a href="item?id=${story.id}">${story.title}</a></span></td></tr></table>
+        <table><tr class="athing comtr" id="${comment.first}"><td><span class="comhead">
+          <a href="user?id=alice">alice</a></span><div class="commtext">${comment.second}</div></td></tr></table>
+        ${next?.let { "<a class=\"morelink\" href=\"$it\">More</a>" }.orEmpty()}
+    """
+
+    private fun waitForText(text: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
