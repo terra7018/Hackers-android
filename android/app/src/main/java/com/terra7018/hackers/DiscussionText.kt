@@ -17,7 +17,10 @@ import java.net.URI
 import java.net.URISyntaxException
 
 private val codeTag = Regex("<(pre|code)(?=[\\s>])", RegexOption.IGNORE_CASE)
-private val webLink = Regex("""(?<![\p{L}\p{N}_/])https?://[^\s\p{Z}<>"“”‘’]+""", RegexOption.IGNORE_CASE)
+private val webLink = Regex(
+    """(?<![\p{L}\p{N}_/])https?://[^\s\p{Z}<>"“”‘’。、，．！？：；」』）]+""",
+    RegexOption.IGNORE_CASE,
+)
 
 internal fun formatBodyHtml(
     html: String,

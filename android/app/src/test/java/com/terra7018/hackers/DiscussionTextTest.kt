@@ -25,6 +25,26 @@ class DiscussionTextTest {
     }
 
     @Test
+    fun submissionLinksStopAtFullWidthPunctuationEvenWithoutWhitespace() {
+        val url = "https://example.com"
+        for (punctuation in "。、，．！？：；」』）") {
+            for (suffix in listOf("$punctuation", "${punctuation}次の文")) {
+                val html = "$url$suffix"
+                val body = Jsoup.parseBodyFragment(linkSubmissionUrls(html)).body()
+                val link = body.select("a").single()
+
+                assertEquals(html, body.wholeText())
+                assertEquals(url, link.attr("href"))
+                assertEquals(url, link.text())
+                assertEquals(suffix, link.nextSibling()?.outerHtml())
+            }
+        }
+        val asciiLink = Jsoup.parseBodyFragment(linkSubmissionUrls("$url!")).select("a").single()
+        assertEquals(url, asciiLink.attr("href"))
+        assertEquals("!", asciiLink.nextSibling()?.outerHtml())
+    }
+
+    @Test
     fun submissionLinksSkipAnchorsCodePreAndNonWebText() {
         val html = "<a href='https://news.ycombinator.com/item?id=42'><i>https://example.com/label</i></a>" +
             "<a>https://example.com/no-href</a> <code>https://example.com/inline</code>" +
