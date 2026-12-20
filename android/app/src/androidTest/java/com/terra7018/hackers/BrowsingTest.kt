@@ -40,6 +40,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -91,6 +92,67 @@ class BrowsingTest {
 
         tapLink("A root comment", "linked discussion")
         compose.onNodeWithText("Linked discussion body").assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingPlainSubmissionLinksUsesDiscussionAndBrowserRoutingButCommentsStayPlain() {
+        val discussionUrl = "$HN/item?id=10"
+        val browserUrl = "https://example.com/a?x=1&y=2#part"
+        val bodyHtml = "See <i>https:&#x2F;&#x2F;news.ycombinator.com/item?id=10</i>." +
+            "<p>Or https://example.com/a?x=1&amp;y=2#part."
+        startWith(
+            object : NewsSource {
+                override suspend fun feed(url: String) =
+                    FeedPage(listOf(story).takeIf { url.endsWith("/ask") }.orEmpty(), null)
+
+                override suspend fun discussion(url: String) = if (itemId(url) == 10L) {
+                    DiscussionPage(null, "Linked submission target", emptyList(), null)
+                } else {
+                    DiscussionPage(story, bodyHtml, listOf(Comment(2, 0, "alice", "now", "Comment: $discussionUrl")), null)
+                }
+
+                override suspend fun search(query: String, newest: Boolean, page: Int) =
+                    SearchPage(emptyList(), null)
+            },
+            initialSettings = UserSettings(externalBrowser = true),
+        )
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithText(story.title).performClick()
+
+        val body = compose.onNodeWithText("See $discussionUrl", substring = true, useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertEquals(listOf(discussionUrl, browserUrl), body.getLinkAnnotations(0, body.length).map {
+            val url = (it.item as LinkAnnotation.Url).url
+            assertEquals(url, body.text.substring(it.start, it.end))
+            url
+        })
+        assertTrue(body.spanStyles.any {
+            it.item.fontStyle == FontStyle.Italic && body.text.substring(it.start, it.end) == discussionUrl
+        })
+        val comment = compose.onNodeWithText("Comment: $discussionUrl", useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        assertTrue(comment.getLinkAnnotations(0, comment.length).isEmpty())
+
+        tapLink("See $discussionUrl", discussionUrl)
+        compose.onNodeWithText("Linked submission target").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        var openedUrl: String? = null
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_VIEW) return null
+                openedUrl = intent.dataString
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
+        }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.addMonitor(monitor)
+        try {
+            tapLink("See $discussionUrl", browserUrl)
+            assertEquals(browserUrl, compose.runOnIdle { openedUrl })
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
     }
 
     @Test

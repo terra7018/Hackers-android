@@ -85,7 +85,7 @@ fun DiscussionScreen(
                             Text(story.metadata(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    discussion.bodyHtml?.let { FormattedBody(it, openUrl) }
+                    discussion.bodyHtml?.let { FormattedBody(it, openUrl, linkPlainUrls = true) }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -207,13 +207,14 @@ private fun CommentEntry(row: CommentRow, openUrl: (String) -> Unit, share: () -
 }
 
 @Composable
-private fun FormattedBody(html: String, openUrl: (String) -> Unit) {
+private fun FormattedBody(html: String, openUrl: (String) -> Unit, linkPlainUrls: Boolean = false) {
     val linkColor = MaterialTheme.colorScheme.primary
-    val formatted = remember(html, linkColor, openUrl) {
+    val formatted = remember(html, linkColor, openUrl, linkPlainUrls) {
         formatBodyHtml(
             html,
             linkStyles = TextLinkStyles(style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
             linkInteractionListener = { link -> if (link is LinkAnnotation.Url) openUrl(link.url) },
+            linkPlainUrls = linkPlainUrls,
         )
     }
     Text(formatted, style = MaterialTheme.typography.bodyMedium)
