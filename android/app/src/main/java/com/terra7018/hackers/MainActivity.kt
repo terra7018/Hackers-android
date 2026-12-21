@@ -1,6 +1,8 @@
 package com.terra7018.hackers
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -50,8 +52,19 @@ class MainActivity : ComponentActivity() {
             model.openWidgetStory(tap.storyId, story, tap.destination)
             return
         }
-        if (intent.action == Intent.ACTION_VIEW) {
-            intent.dataString?.let(::itemId)?.let { model.openDiscussion(it) }
-        }
+        model.handleDiscussionIntent(intent)
+    }
+}
+
+private const val OPEN_CUSTOM_TAB_DISCUSSION = "com.terra7018.hackers.OPEN_CUSTOM_TAB_DISCUSSION"
+
+internal fun Context.customTabDiscussionIntent(url: String) =
+    Intent(OPEN_CUSTOM_TAB_DISCUSSION, Uri.parse(url), this, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+internal fun HackersViewModel.handleDiscussionIntent(intent: Intent) {
+    when (intent.action) {
+        OPEN_CUSTOM_TAB_DISCUSSION -> intent.dataString?.let(::itemId)?.let { pushDiscussion(it) }
+        Intent.ACTION_VIEW -> intent.dataString?.let(::itemId)?.let { openDiscussion(it) }
     }
 }

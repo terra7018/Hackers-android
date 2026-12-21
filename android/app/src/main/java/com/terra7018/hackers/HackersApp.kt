@@ -331,12 +331,10 @@ private fun Context.openWeb(
             .setColorScheme(if (useDark) CustomTabsIntent.COLOR_SCHEME_DARK else CustomTabsIntent.COLOR_SCHEME_LIGHT)
             .setDefaultColorSchemeParams(colors)
         if (discussionUrl != null) {
-            val discussionIntent = Intent(Intent.ACTION_VIEW, Uri.parse(discussionUrl), this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val pendingDiscussion = PendingIntent.getActivity(
                 this,
                 discussionUrl.hashCode(),
-                discussionIntent,
+                customTabDiscussionIntent(discussionUrl),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             builder.addMenuItem("View HN Discussion", pendingDiscussion)

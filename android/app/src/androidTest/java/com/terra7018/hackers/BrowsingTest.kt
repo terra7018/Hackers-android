@@ -76,7 +76,9 @@ class BrowsingTest {
             override suspend fun profileComments(username: String, page: Int) =
                 ProfileCommentsPage(listOf(ProfileComment(38, story.id, story.title, "Activity excerpt", "3 days ago")), null)
         }
-        val store = startWith(source)
+        val store = freshStore()
+        val model = compose.runOnUiThread { HackersViewModel(source, store) }
+        compose.setContent { HackersApp(model) }
         compose.onNodeWithText("Ask").performClick()
         compose.onNodeWithContentDescription("Post options: ${story.title}").performClick()
         compose.onNodeWithText("View Profile").performClick()
@@ -90,6 +92,12 @@ class BrowsingTest {
         compose.onNodeWithText(newestStory.title).assertIsDisplayed()
         compose.onNodeWithContentDescription("Bookmark: ${newestStory.title}").performClick()
         assertTrue(store.settings.value.bookmarks.any { it.id == newestStory.id })
+        compose.runOnIdle {
+            model.handleDiscussionIntent(compose.activity.customTabDiscussionIntent(story.discussionUrl))
+        }
+        compose.onNodeWithText("A nested reply").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText(newestStory.title).assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText(story.title).performClick()
         compose.onNodeWithText("alice", useUnmergedTree = true).performClick()
