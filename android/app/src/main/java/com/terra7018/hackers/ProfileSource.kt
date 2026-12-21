@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import org.jsoup.Jsoup
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 
 data class PublicProfile(val username: String, val aboutHtml: String, val karma: Int?, val joined: String?)
 
@@ -51,7 +52,7 @@ internal fun parsePublicProfile(html: String): PublicProfile? {
     )
 }
 
-internal fun parseProfileComments(json: String, username: String): ProfileCommentsPage {
+internal fun parseProfileComments(json: String, username: String, now: Instant): ProfileCommentsPage {
     val result = JsonParser.parseString(json).asJsonObject
     val comments = result.getAsJsonArray("hits").mapNotNull {
         val hit = it.asJsonObject
@@ -63,7 +64,7 @@ internal fun parseProfileComments(json: String, username: String): ProfileCommen
         ProfileComment(
             id, hit.text("story_id")?.toLongOrNull()?.takeIf { it > 0 },
             hit.text("story_title")?.takeIf(String::isNotBlank), body,
-            hit.text("created_at")?.substringBefore('T'),
+            relativePostAge(hit.text("created_at"), now),
         )
     }
     val next = result.get("page").asInt + 1

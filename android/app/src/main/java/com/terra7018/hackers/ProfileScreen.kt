@@ -40,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLinkStyles
@@ -109,6 +111,7 @@ internal fun ProfileScreen(
                         story, settings.compact, story.id in settings.readStories, settings.dimRead,
                         story.id in bookmarks, { openStory(story) }, { openArticle(story) },
                         { toggleBookmark(story) }, openProfile,
+                        abbreviateAges = true,
                     )
                 }
             }
@@ -224,7 +227,15 @@ private fun ProfileCommentEntry(comment: ProfileComment, openDiscussion: (Long, 
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            comment.age?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            val age = comment.age
+            val shortAge = abbreviatedPostAge(age)
+            if (age != null && shortAge != null) {
+                Text(
+                    shortAge.uppercase(), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics { contentDescription = age },
+                )
+            }
         }
         Text(
             body, style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis,

@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.net.URLDecoder
+import java.time.Instant
 
 class ProfileSourceTest {
     @Test
@@ -45,11 +46,12 @@ class ProfileSourceTest {
                     """
                 else -> """
                     {"page":1,"nbPages":3,"hits":[
-                      {"objectID":"7","author":"alice","title":"A story","points":11,"num_comments":5},
+                      {"objectID":"7","author":"alice","title":"A story","points":11,"num_comments":5,
+                       "created_at":"2026-01-03T00:00:00Z"},
                       {"objectID":"8","author":"other","title":"Other author"}]}
                     """
             }
-        })
+        }, now = { Instant.parse("2026-01-03T01:00:00Z") })
         val newest = source.profilePosts("alice", ProfilePostSort.NEWEST, 1)
         val popular = source.profilePosts("alice", ProfilePostSort.POPULAR, 1)
         val comments = source.profileComments("alice", 2)
@@ -61,12 +63,13 @@ class ProfileSourceTest {
         assertEquals(newest, popular)
         assertEquals(2, newest.nextPage)
         assertEquals(7L, newest.stories.single().id)
+        assertEquals("1 hour ago", newest.stories.single().age)
         assertNull(comments.nextPage)
         val comment = comments.comments.single()
         assertEquals(3L, comment.id)
         assertEquals(7L, comment.storyId)
         assertEquals("Original story", comment.storyTitle)
-        assertEquals("2026-01-01", comment.age)
+        assertEquals("2 days ago", comment.age)
         assertFalse(comment.bodyHtml.contains("bad()"))
     }
 }

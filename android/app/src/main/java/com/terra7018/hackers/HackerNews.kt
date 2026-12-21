@@ -20,6 +20,7 @@ import java.net.URI
 import java.net.UnknownHostException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 
 const val HN = "https://news.ycombinator.com"
 
@@ -78,6 +79,7 @@ private fun isTransient(error: Throwable) = when (error) {
 
 class HackerNews(
     private val fetch: (String) -> String = ::download,
+    private val now: () -> Instant = Instant::now,
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) : NewsSource, ProfileSource {
     override suspend fun feed(url: String) = withContext(Dispatchers.IO) {
@@ -107,13 +109,15 @@ class HackerNews(
     override suspend fun profilePosts(username: String, sort: ProfilePostSort, page: Int) =
         withContext(Dispatchers.IO) {
             val endpoint = if (sort == ProfilePostSort.NEWEST) "search_by_date" else "search"
-            parseSearch(fetch(profileHistoryUrl(endpoint, "story", username, page))).let {
+            val json = fetch(profileHistoryUrl(endpoint, "story", username, page))
+            val receivedAt = now()
+            parseSearch(json) { relativePostAge(it, receivedAt) }.let {
                 it.copy(stories = it.stories.filter { story -> story.author == username && story.id > 0 })
             }
         }
 
     override suspend fun profileComments(username: String, page: Int) = withContext(Dispatchers.IO) {
-        parseProfileComments(fetch(profileHistoryUrl("search_by_date", "comment", username, page)), username)
+        parseProfileComments(fetch(profileHistoryUrl("search_by_date", "comment", username, page)), username, now())
     }
 
     private suspend fun fetchRetryingTransientErrors(url: String): String {
@@ -218,7 +222,10 @@ fun parseDiscussion(html: String, url: String = HN): DiscussionPage {
 
 internal fun JsonObject.text(key: String) = get(key)?.takeIf { it.isJsonPrimitive }?.asString
 
-fun parseSearch(json: String): SearchPage {
+fun parseSearch(
+    json: String,
+    age: (String?) -> String? = { it?.substringBefore('T') },
+): SearchPage {
     val result = JsonParser.parseString(json).asJsonObject
     val hits = result.getAsJsonArray("hits").mapNotNull {
         val hit = it.asJsonObject
@@ -227,7 +234,7 @@ fun parseSearch(json: String): SearchPage {
         val url = hit.text("url")?.let(::webUrl)?.takeUnless { itemId(it) == id }
         Story(
             id, title, url, domainOf(url), hit.text("author"), hit.text("points")?.toIntOrNull(),
-            hit.text("num_comments")?.toIntOrNull(), hit.text("created_at")?.substringBefore('T'),
+            hit.text("num_comments")?.toIntOrNull(), age(hit.text("created_at")),
         )
     }
     val next = result.get("page").asInt + 1

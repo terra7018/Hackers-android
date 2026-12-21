@@ -74,7 +74,7 @@ class BrowsingTest {
                 SearchPage(listOf(if (sort == ProfilePostSort.POPULAR) newestStory else story), null)
 
             override suspend fun profileComments(username: String, page: Int) =
-                ProfileCommentsPage(listOf(ProfileComment(38, story.id, story.title, "Activity excerpt", "now")), null)
+                ProfileCommentsPage(listOf(ProfileComment(38, story.id, story.title, "Activity excerpt", "3 days ago")), null)
         }
         val store = startWith(source)
         compose.onNodeWithText("Ask").performClick()
@@ -83,6 +83,7 @@ class BrowsingTest {
         compose.onNodeWithText("Public bio", substring = true).assertIsDisplayed()
         compose.onNodeWithText("23 karma").assertIsDisplayed()
         compose.onNodeWithText("Joined October 9, 2006").assertIsDisplayed()
+        compose.onNodeWithContentDescription("1 hour ago", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Share profile").assertIsDisplayed()
         compose.onNodeWithContentDescription("Sort posts").performClick()
         compose.onNodeWithText("Popular").performClick()
@@ -100,12 +101,43 @@ class BrowsingTest {
         compose.onNodeWithText("View Profile").performClick()
         compose.onNodeWithText("Public bio", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Comments").performClick()
+        compose.onNodeWithContentDescription("3 days ago", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Sort posts").assertDoesNotExist()
         compose.onNodeWithText(story.title).performClick()
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Activity excerpt").performClick()
         compose.onNodeWithText("Further down is a", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun showsPostAgeAboveTitleAndAfterCompactPoints() {
+        val linkedStory = story.copy(
+            id = 5, title = "Linked terminal story", articleUrl = "https://example.com/",
+            domain = "example.com", score = 15, age = "2 months ago",
+        )
+        start(feedTail = listOf(linkedStory))
+        compose.onNodeWithText("Ask").performClick()
+
+        val title = compose.onNodeWithText(linkedStory.title, useUnmergedTree = true)
+        val domain = compose.onNodeWithText("example.com", useUnmergedTree = true)
+        val regularAge = compose.onNodeWithContentDescription("2 months ago", useUnmergedTree = true)
+            .assertIsDisplayed()
+        val ageBounds = regularAge.fetchSemanticsNode().boundsInRoot
+        assertTrue(domain.fetchSemanticsNode().boundsInRoot.right <= ageBounds.left)
+        assertTrue(ageBounds.bottom <= title.fetchSemanticsNode().boundsInRoot.top)
+        compose.onNodeWithText("15 points · alice", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("1 hour ago", useUnmergedTree = true).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Compact feed").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        val compactMetadata =
+            compose.onNodeWithContentDescription("15 pts · 2 months ago", useUnmergedTree = true)
+                .assertIsDisplayed()
+        assertTrue(compactMetadata.fetchSemanticsNode().boundsInRoot.bottom <= title.fetchSemanticsNode().boundsInRoot.top)
+        compose.onNodeWithText("15 points · alice", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
