@@ -28,7 +28,10 @@ data class UserSettings(
     val lastCategory: Category = Category.TOP,
 )
 
-class UserStore(private val preferences: SharedPreferences) {
+class UserStore(
+    private val preferences: SharedPreferences,
+    private val publishBookmarks: () -> Unit = {},
+) {
     private val gson = Gson()
     private val settingsType = object : TypeToken<UserSettings>() {}.type
     private val current = mutableStateOf(
@@ -39,10 +42,12 @@ class UserStore(private val preferences: SharedPreferences) {
     val settings: androidx.compose.runtime.State<UserSettings> get() = current
 
     fun update(transform: (UserSettings) -> UserSettings) {
-        val updated = transform(current.value)
-        if (updated == current.value) return
+        val previous = current.value
+        val updated = transform(previous)
+        if (updated == previous) return
         current.value = updated
         preferences.edit().putString("settings", gson.toJson(updated)).apply()
+        if (updated.bookmarks != previous.bookmarks) publishBookmarks()
     }
 }
 
@@ -66,10 +71,13 @@ data class DiscussionUi(
     val targetCommentId: Long? = null,
 )
 
+internal class WidgetArticleRequest(val story: Story)
+
 class HackersViewModel(
     private val source: NewsSource,
     val store: UserStore,
     private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val publishFeed: (Category, List<Story>, Long) -> Unit = { _, _, _ -> },
 ) : ViewModel() {
     private sealed interface DetailEntry
     private data class DiscussionEntry(val id: Long, val snapshot: DiscussionUi? = null) : DetailEntry
@@ -91,6 +99,8 @@ class HackersViewModel(
     var discussion by mutableStateOf<DiscussionUi?>(null)
         private set
     var profile by mutableStateOf<ProfileViewModel?>(null)
+        private set
+    internal var pendingWidgetArticle by mutableStateOf<WidgetArticleRequest?>(null)
         private set
     private var lastFeedCategory = if (category == Category.BOOKMARKS) {
         val savedCategory = savedState.get<Any>("bookmarkReturnCategory")
@@ -157,11 +167,13 @@ class HackersViewModel(
         ))
         feedJobs[target] = viewModelScope.launch {
             try {
+                val startedAt = System.currentTimeMillis()
                 val page = source.feed(url)
                 val items = if (append) (base.items + page.stories).distinctBy(Story::id)
                 else page.stories.distinctBy(Story::id)
                 val version = if (isRefresh) base.refreshVersion + 1 else base.refreshVersion
                 feeds = feeds + (target to Page(items, page.nextUrl, refreshVersion = version))
+                if (!append) publishFeed(target, items, startedAt)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -221,6 +233,20 @@ class HackersViewModel(
         previousDetails.clear()
         showDiscussion(id, story)
     }
+
+    internal fun openWidgetStory(id: Long, story: Story?, destination: StoryDestination) {
+        when (storyDestination(story, destination)) {
+            StoryDestination.ARTICLE -> pendingWidgetArticle = story?.let(::WidgetArticleRequest)
+            StoryDestination.DISCUSSION -> {
+                pendingWidgetArticle = null
+                markRead(id)
+                openDiscussion(id, story)
+            }
+        }
+    }
+
+    internal fun consumeWidgetArticle(): Story? =
+        pendingWidgetArticle?.story.also { pendingWidgetArticle = null }
 
     fun pushDiscussion(id: Long, story: Story? = null, targetCommentId: Long? = null) {
         if (discussion?.id == id && discussion?.targetCommentId == targetCommentId) return

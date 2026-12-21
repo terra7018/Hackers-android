@@ -143,6 +143,18 @@ fun HackersApp(model: HackersViewModel) {
             else context.openWeb(url, settings.externalBrowser, useDark)
         }
     }
+    val openArticle: (Story) -> Unit = { story ->
+        story.articleUrl?.let { url ->
+            model.markRead(story.id)
+            val id = itemId(url)
+            if (id != null && id != model.discussion?.id) model.pushDiscussion(id)
+            else context.openWeb(url, settings.externalBrowser, useDark, story.discussionUrl)
+        }
+    }
+    val widgetArticle = model.pendingWidgetArticle
+    LaunchedEffect(widgetArticle) {
+        if (widgetArticle != null) model.consumeWidgetArticle()?.let(openArticle)
+    }
     val back: () -> Unit = {
         if (model.discussion != null || model.profile != null) model.closeDetail() else screen = Screen.FEED
     }
@@ -253,14 +265,6 @@ fun HackersApp(model: HackersViewModel) {
         ) { padding ->
             val modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
             val openStory: (Story) -> Unit = { model.openDiscussion(it.id, it) }
-            val openArticle: (Story) -> Unit = { story ->
-                story.articleUrl?.let { url ->
-                    model.markRead(story.id)
-                    val id = itemId(url)
-                    if (id != null && id != model.discussion?.id) model.pushDiscussion(id)
-                    else context.openWeb(url, settings.externalBrowser, useDark, story.discussionUrl)
-                }
-            }
             when {
                 profile != null -> ProfileScreen(
                     profile, settings, modifier,
