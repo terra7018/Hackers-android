@@ -120,6 +120,7 @@ fun FeedScreen(
                 load = model::loadFeed,
                 onRefresh = if (category == Category.BOOKMARKS) null else ({ model.loadFeed() }),
                 empty = if (category == Category.BOOKMARKS) "No bookmarks yet. Save stories using the heart icon." else "No stories in this feed.",
+                abbreviateAges = true,
             )
         }
     }
@@ -236,6 +237,7 @@ private fun StoryList(
     modifier: Modifier = Modifier.fillMaxSize(),
     header: (@Composable () -> Unit)? = null,
     paginationKey: Any? = null,
+    abbreviateAges: Boolean = false,
 ) {
     val content: @Composable () -> Unit = {
         if (page.items.isEmpty() && header == null) {
@@ -320,6 +322,7 @@ private fun StoryList(
                             StoryEntry(
                                 story, settings.compact, story.id in settings.readStories, settings.dimRead,
                                 story.id in bookmarkedIds, { openStory(story) }, { openArticle(story) }, { toggleBookmark(story) },
+                                abbreviateAges = abbreviateAges,
                             )
                             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                         }
@@ -360,6 +363,7 @@ private fun StoryEntry(
     openStory: () -> Unit,
     openArticle: () -> Unit,
     toggleBookmark: () -> Unit,
+    abbreviateAges: Boolean,
 ) {
     val dimmed = read && dimRead
     Column(
@@ -368,8 +372,10 @@ private fun StoryEntry(
             .clickable(onClickLabel = "Open discussion", onClick = openStory)
             .padding(start = 20.dp, end = 20.dp, top = if (compact) 10.dp else 16.dp, bottom = 7.dp),
     ) {
-        val compactInfo = if (compact) story.compactMetadata() else ""
-        if (story.domain != null || compactInfo.isNotEmpty()) {
+        val shortAge = if (abbreviateAges) abbreviatedPostAge(story.age)?.uppercase() else null
+        val headerInfo = if (compact) story.compactMetadata(if (abbreviateAges) shortAge else story.age)
+        else shortAge.orEmpty()
+        if (story.domain != null || headerInfo.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.Center,
@@ -377,10 +383,16 @@ private fun StoryEntry(
                 story.domain?.let {
                     Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
-                if (compactInfo.isNotEmpty()) {
+                if (headerInfo.isNotEmpty()) {
                     val prefix = if (story.domain != null) "· " else ""
+                    val metadataSemantics = if (shortAge != null && story.age != null) {
+                        Modifier.clearAndSetSemantics {
+                            contentDescription = if (compact) story.compactMetadata(story.age) else story.age
+                        }
+                    } else Modifier
                     Text(
-                        "$prefix$compactInfo",
+                        "$prefix$headerInfo",
+                        modifier = metadataSemantics,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -397,7 +409,7 @@ private fun StoryEntry(
             modifier = Modifier.padding(top = 3.dp),
         )
         if (!compact) {
-            val metadata = story.metadata()
+            val metadata = story.metadata(includeAge = !abbreviateAges)
             if (metadata.isNotEmpty()) {
                 Text(
                     metadata, style = MaterialTheme.typography.bodySmall,
@@ -440,10 +452,12 @@ private fun StoryEntry(
     }
 }
 
-fun Story.metadata() = listOfNotNull(score?.let { if (it == 1) "1 point" else "$it points" }, author, age)
+fun Story.metadata(includeAge: Boolean = true) =
+    listOfNotNull(score?.let { if (it == 1) "1 point" else "$it points" }, author, age.takeIf { includeAge })
     .joinToString(" · ")
 
-private fun Story.compactMetadata() = listOfNotNull(score?.let { if (it == 1) "1 pt" else "$it pts" }, age)
+private fun Story.compactMetadata(ageLabel: String?) =
+    listOfNotNull(score?.let { if (it == 1) "1 pt" else "$it pts" }, ageLabel)
     .joinToString(" · ")
 
 @Composable
