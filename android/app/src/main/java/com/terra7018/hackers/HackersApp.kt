@@ -111,8 +111,10 @@ fun HackersApp(model: HackersViewModel) {
         mutableStateOf(false)
     }
     val discussion = model.discussion
-    LaunchedEffect(discussion != null) {
-        if (discussion != null) searchFieldFocused = false
+    val profile = model.profile
+    val hasDetail = discussion != null || profile != null
+    LaunchedEffect(hasDetail) {
+        if (hasDetail) searchFieldFocused = false
     }
     val feedListStates = Category.entries.associateWith { category ->
         key(category) {
@@ -142,9 +144,9 @@ fun HackersApp(model: HackersViewModel) {
         }
     }
     val back: () -> Unit = {
-        if (model.discussion != null) model.closeDiscussion() else screen = Screen.FEED
+        if (model.discussion != null || model.profile != null) model.closeDetail() else screen = Screen.FEED
     }
-    BackHandler(discussion != null || screen != Screen.FEED, back)
+    BackHandler(hasDetail || screen != Screen.FEED, back)
     SideEffect {
         (context as? Activity)?.window?.let { window ->
             val insets = WindowCompat.getInsetsController(window, window.decorView)
@@ -156,8 +158,8 @@ fun HackersApp(model: HackersViewModel) {
         val density = LocalDensity.current
         val fontScale = density.fontScale
         val configuration = LocalConfiguration.current
-        val showBrandSubtitle = discussion == null && screen == Screen.FEED
-        val compactSearch = discussion == null && screen == Screen.SEARCH &&
+        val showBrandSubtitle = !hasDetail && screen == Screen.FEED
+        val compactSearch = !hasDetail && screen == Screen.SEARCH &&
             configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 480
         val topBarHeight = when {
             showBrandSubtitle && fontScale > 1.15f -> (64f * fontScale.coerceAtMost(1.75f)).dp
@@ -174,6 +176,7 @@ fun HackersApp(model: HackersViewModel) {
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                     title = {
                         val title = when {
+                            profile != null -> "Profile"
                             discussion != null -> "Discussion"
                             screen == Screen.SEARCH -> "Search"
                             screen == Screen.SETTINGS -> "Settings"
@@ -194,14 +197,21 @@ fun HackersApp(model: HackersViewModel) {
                         }
                     },
                     navigationIcon = {
-                        if (discussion != null || screen != Screen.FEED) {
+                        if (hasDetail || screen != Screen.FEED) {
                             IconButton(onClick = back) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                             }
                         }
                     },
                     actions = {
-                        if (discussion != null) {
+                        if (profile != null) {
+                            if (profile.tab == ProfileTab.POSTS) {
+                                ProfileSortButton(profile.sort, profile::selectSort)
+                            }
+                            IconButton(onClick = { context.share(profileUrl(profile.username)) }) {
+                                Icon(Icons.Filled.Share, "Share profile")
+                            }
+                        } else if (discussion != null) {
                             discussion.story?.let { story ->
                                 val saved = settings.bookmarks.any { it.id == story.id }
                                 IconButton(onClick = { model.toggleBookmark(story) }) {
@@ -252,12 +262,23 @@ fun HackersApp(model: HackersViewModel) {
                 }
             }
             when {
+                profile != null -> ProfileScreen(
+                    profile, settings, modifier,
+                    openStory = { model.markRead(it.id); model.pushDiscussion(it.id, it) },
+                    openArticle = openArticle,
+                    openHistoryDiscussion = { id, target -> model.pushDiscussion(id, targetCommentId = target) },
+                    openUrl = openUrl,
+                    toggleBookmark = model::toggleBookmark,
+                    openProfile = model::openProfile,
+                )
                 discussion != null -> DiscussionScreen(
                     discussion, modifier, openArticle, openUrl,
                     openOnHackerNews = { context.openWeb("$HN/item?id=${discussion.id}", settings.externalBrowser, useDark) },
                     shareComment = { id -> context.share("$HN/item?id=$id") },
+                    openProfile = model::openProfile,
                     toggleThread = model::toggleThread,
                     load = model::loadDiscussion,
+                    onTargetReached = model::clearCommentTarget,
                 )
                 screen == Screen.SETTINGS -> SettingsScreen(settings, model.store::update, modifier)
                 screen == Screen.SEARCH -> SearchScreen(

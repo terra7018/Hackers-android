@@ -3,6 +3,7 @@ package com.terra7018.hackers
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -24,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -58,14 +61,28 @@ fun DiscussionScreen(
     openUrl: (String) -> Unit,
     openOnHackerNews: () -> Unit,
     shareComment: (Long) -> Unit,
+    openProfile: (String) -> Unit,
     toggleThread: (Long) -> Unit,
     load: (Boolean) -> Unit,
+    onTargetReached: () -> Unit,
 ) {
     val comments = discussion.comments
     val rows = remember(comments.items, discussion.collapsed) {
         projectComments(comments.items, discussion.collapsed)
     }
     key(discussion.id) {
+        val target = discussion.targetCommentId
+        LaunchedEffect(target, comments) {
+            if (target != null && !comments.loading && !comments.error) {
+                val index = rows.indexOfFirst { it.comment.id == target }
+                if (index >= 0) {
+                    discussion.scrollState.scrollToItem(index + 1)
+                    onTargetReached()
+                } else if (comments.next != null) {
+                    load(true)
+                }
+            }
+        }
         LazyColumn(
             modifier,
             state = discussion.scrollState,
@@ -105,7 +122,7 @@ fun DiscussionScreen(
             }
             items(rows, key = { it.comment.id }) { row ->
                 Box(Modifier.widthIn(max = DiscussionWidth).fillMaxWidth()) {
-                    CommentEntry(row, openUrl, { shareComment(row.comment.id) }) { toggleThread(row.comment.id) }
+                    CommentEntry(row, openUrl, { shareComment(row.comment.id) }, openProfile) { toggleThread(row.comment.id) }
                 }
             }
             if (rows.isEmpty()) {
@@ -131,7 +148,9 @@ fun DiscussionScreen(
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun CommentEntry(row: CommentRow, openUrl: (String) -> Unit, share: () -> Unit, toggle: () -> Unit) {
+private fun CommentEntry(
+    row: CommentRow, openUrl: (String) -> Unit, share: () -> Unit, openProfile: (String) -> Unit, toggle: () -> Unit,
+) {
     val comment = row.comment
     val author = comment.author ?: "unknown"
     val shape = MaterialTheme.shapes.medium
@@ -167,12 +186,23 @@ private fun CommentEntry(row: CommentRow, openUrl: (String) -> Unit, share: () -
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(
-                        listOfNotNull(author, comment.age).joinToString(" · "),
-                        modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            author,
+                            modifier = if (comment.author == null) Modifier else Modifier.clickable(
+                                onClickLabel = "View Profile", onClick = { openProfile(author) },
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (comment.author == null) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.primary,
+                        )
+                        comment.age?.let {
+                            Text(" · $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     if (row.replyCount > 0 || row.collapsed) {
                         TextButton(
                             onClick = toggle,
@@ -202,12 +232,18 @@ private fun CommentEntry(row: CommentRow, openUrl: (String) -> Unit, share: () -
                 menuOpen = false
                 share()
             })
+            comment.author?.let {
+                ViewProfileMenuItem {
+                    menuOpen = false
+                    openProfile(it)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun FormattedBody(html: String, openUrl: (String) -> Unit, linkPlainUrls: Boolean = false) {
+internal fun FormattedBody(html: String, openUrl: (String) -> Unit, linkPlainUrls: Boolean = false) {
     val linkColor = MaterialTheme.colorScheme.primary
     val formatted = remember(html, linkColor, openUrl, linkPlainUrls) {
         formatBodyHtml(

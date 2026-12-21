@@ -63,6 +63,7 @@ data class DiscussionUi(
     val comments: Page<Comment, String> = Page(),
     val collapsed: Set<Long> = emptySet(),
     val scrollState: LazyListState = LazyListState(),
+    val targetCommentId: Long? = null,
 )
 
 class HackersViewModel(
@@ -70,7 +71,9 @@ class HackersViewModel(
     val store: UserStore,
     private val savedState: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
-    private data class DiscussionEntry(val id: Long, val snapshot: DiscussionUi? = null)
+    private sealed interface DetailEntry
+    private data class DiscussionEntry(val id: Long, val snapshot: DiscussionUi? = null) : DetailEntry
+    private data class ProfileEntry(val model: ProfileViewModel) : DetailEntry
 
     var category by mutableStateOf(
         if (savedState.get<Any>("showBookmarks") == true) Category.BOOKMARKS
@@ -87,6 +90,8 @@ class HackersViewModel(
         private set
     var discussion by mutableStateOf<DiscussionUi?>(null)
         private set
+    var profile by mutableStateOf<ProfileViewModel?>(null)
+        private set
     private var lastFeedCategory = if (category == Category.BOOKMARKS) {
         val savedCategory = savedState.get<Any>("bookmarkReturnCategory")
         Category.entries.firstOrNull { it.path != null && it.name == savedCategory }
@@ -96,14 +101,14 @@ class HackersViewModel(
     private val feedJobs = mutableMapOf<Category, Job>()
     private var searchJob: Job? = null
     private var discussionJob: Job? = null
-    private val previousDiscussions = ArrayDeque<DiscussionEntry>()
+    private val previousDetails = ArrayDeque<DetailEntry>()
 
     init {
         loadFeed()
         if (searchQuery.isNotBlank()) loadSearch(append = false)
         (savedState.get<Any>("discussionId") as? Long)?.takeIf { it > 0 }?.let { id ->
             (savedState.get<Any>("discussionBackStack") as? LongArray)?.forEach { previousId ->
-                if (previousId > 0) previousDiscussions.addLast(DiscussionEntry(previousId))
+                if (previousId > 0) previousDetails.addLast(DiscussionEntry(previousId))
             }
             showDiscussion(id, bookmarkedStory(id))
         }
@@ -210,20 +215,37 @@ class HackersViewModel(
 
     fun openDiscussion(id: Long, story: Story? = null) {
         if (discussion?.id == id) return
-        previousDiscussions.clear()
+        profile?.close()
+        profile = null
+        previousDetails.filterIsInstance<ProfileEntry>().forEach { it.model.close() }
+        previousDetails.clear()
         showDiscussion(id, story)
     }
 
-    fun pushDiscussion(id: Long) {
-        val current = discussion
-        if (current?.id == id) return
-        if (current != null) previousDiscussions.addLast(DiscussionEntry(current.id, current))
-        showDiscussion(id)
+    fun pushDiscussion(id: Long, story: Story? = null, targetCommentId: Long? = null) {
+        if (discussion?.id == id && discussion?.targetCommentId == targetCommentId) return
+        stashDetail()
+        showDiscussion(id, story, targetCommentId)
     }
 
-    private fun showDiscussion(id: Long, story: Story? = null) {
+    fun openProfile(username: String) {
+        if (profile?.username == username) return
+        val profileSource = source as? ProfileSource ?: return
+        stashDetail()
+        profile = ProfileViewModel(username, profileSource, viewModelScope)
+    }
+
+    private fun stashDetail() {
+        discussion?.let { previousDetails.addLast(DiscussionEntry(it.id, it)) }
+        profile?.let { previousDetails.addLast(ProfileEntry(it)) }
+        discussionJob?.cancel()
+        discussion = null
+        profile = null
+    }
+
+    private fun showDiscussion(id: Long, story: Story? = null, targetCommentId: Long? = null) {
         saveDiscussionNavigation(id)
-        discussion = DiscussionUi(id, story)
+        discussion = DiscussionUi(id, story, targetCommentId = targetCommentId)
         loadDiscussion()
     }
 
@@ -232,13 +254,23 @@ class HackersViewModel(
     private fun saveDiscussionNavigation(id: Long?) {
         if (id == null) savedState.remove<Any>("discussionId")
         else savedState["discussionId"] = id
-        if (previousDiscussions.isEmpty()) savedState.remove<Any>("discussionBackStack")
-        else savedState["discussionBackStack"] = previousDiscussions.map { it.id }.toLongArray()
+        val discussionStack = previousDetails.takeLastWhile { it is DiscussionEntry }.filterIsInstance<DiscussionEntry>()
+        if (discussionStack.isEmpty()) savedState.remove<Any>("discussionBackStack")
+        else savedState["discussionBackStack"] = discussionStack.map { it.id }.toLongArray()
     }
 
-    fun closeDiscussion() {
+    fun closeDetail() {
         discussionJob?.cancel()
-        val entry = previousDiscussions.removeLastOrNull()
+        discussion = null
+        profile?.close()
+        profile = null
+        val previous = previousDetails.removeLastOrNull()
+        if (previous is ProfileEntry) {
+            saveDiscussionNavigation(null)
+            profile = previous.model
+            return
+        }
+        val entry = previous as? DiscussionEntry
         val restored = entry?.snapshot
         if (entry != null && restored == null) {
             showDiscussion(entry.id, bookmarkedStory(entry.id))
@@ -263,10 +295,21 @@ class HackersViewModel(
         discussionJob = viewModelScope.launch {
             try {
                 val page = source.discussion(url)
+                val loaded = (previous.items + page.comments).distinctBy(Comment::id)
+                val target = current.targetCommentId
+                val focused = if (target != null && target != current.id && page.nextUrl == null && loaded.none { it.id == target }) {
+                    try {
+                        source.discussion("$HN/item?id=$target").comments
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                } else emptyList()
                 discussion = discussion?.copy(
                     story = page.story ?: current.story,
                     bodyHtml = page.bodyHtml ?: current.bodyHtml,
-                    comments = Page((previous.items + page.comments).distinctBy(Comment::id), page.nextUrl),
+                    comments = Page(if (focused.any { it.id == target }) focused else loaded, page.nextUrl),
                 )
                 if (!append) markRead(current.id)
             } catch (error: CancellationException) {
@@ -282,6 +325,10 @@ class HackersViewModel(
         discussion = current.copy(
             collapsed = if (id in current.collapsed) current.collapsed - id else current.collapsed + id,
         )
+    }
+
+    fun clearCommentTarget() {
+        discussion = discussion?.copy(targetCommentId = null)
     }
 
     fun toggleBookmark(story: Story) = store.update { settings ->

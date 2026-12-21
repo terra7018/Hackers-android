@@ -79,7 +79,7 @@ private fun isTransient(error: Throwable) = when (error) {
 class HackerNews(
     private val fetch: (String) -> String = ::download,
     private val pause: suspend (Long) -> Unit = { delay(it) },
-) : NewsSource {
+) : NewsSource, ProfileSource {
     override suspend fun feed(url: String) = withContext(Dispatchers.IO) {
         requireHackerNewsUrl(url)
         parseFeed(fetch(url), url).also {
@@ -98,6 +98,22 @@ class HackerNews(
         val endpoint = if (newest) "search_by_date" else "search"
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
         parseSearch(fetch("https://hn.algolia.com/api/v1/$endpoint?tags=story&query=$encoded&page=$page"))
+    }
+
+    override suspend fun publicProfile(username: String) = withContext(Dispatchers.IO) {
+        parsePublicProfile(fetch(profileUrl(username)))
+    }
+
+    override suspend fun profilePosts(username: String, sort: ProfilePostSort, page: Int) =
+        withContext(Dispatchers.IO) {
+            val endpoint = if (sort == ProfilePostSort.NEWEST) "search_by_date" else "search"
+            parseSearch(fetch(profileHistoryUrl(endpoint, "story", username, page))).let {
+                it.copy(stories = it.stories.filter { story -> story.author == username && story.id > 0 })
+            }
+        }
+
+    override suspend fun profileComments(username: String, page: Int) = withContext(Dispatchers.IO) {
+        parseProfileComments(fetch(profileHistoryUrl("search_by_date", "comment", username, page)), username)
     }
 
     private suspend fun fetchRetryingTransientErrors(url: String): String {
@@ -173,7 +189,7 @@ private val textMarkup = Safelist.none()
     .addAttributes("a", "href")
     .addProtocols("a", "href", "http", "https")
 
-private fun Element.cleanedBody(): String {
+internal fun Element.cleanedBody(): String {
     val copy = clone()
     copy.select(".reply").remove()
     return Jsoup.clean(copy.html(), baseUri(), textMarkup, Document.OutputSettings().prettyPrint(false)).trim()
@@ -200,7 +216,7 @@ fun parseDiscussion(html: String, url: String = HN): DiscussionPage {
     return DiscussionPage(story, body, comments, document.nextPage())
 }
 
-private fun JsonObject.text(key: String) = get(key)?.takeIf { it.isJsonPrimitive }?.asString
+internal fun JsonObject.text(key: String) = get(key)?.takeIf { it.isJsonPrimitive }?.asString
 
 fun parseSearch(json: String): SearchPage {
     val result = JsonParser.parseString(json).asJsonObject

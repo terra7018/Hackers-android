@@ -26,7 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -117,6 +119,7 @@ fun FeedScreen(
                 openStory = openStory,
                 openArticle = openArticle,
                 toggleBookmark = model::toggleBookmark,
+                openProfile = model::openProfile,
                 load = model::loadFeed,
                 onRefresh = if (category == Category.BOOKMARKS) null else ({ model.loadFeed() }),
                 empty = if (category == Category.BOOKMARKS) "No bookmarks yet. Save stories using the heart icon." else "No stories in this feed.",
@@ -195,6 +198,7 @@ fun SearchScreen(
             openStory = openStory,
             openArticle = openArticle,
             toggleBookmark = model::toggleBookmark,
+            openProfile = model::openProfile,
             load = model::loadSearch,
             onRefresh = null,
             empty = if (query.isEmpty()) "Search Hacker News stories by keyword." else "No matching stories.",
@@ -230,6 +234,7 @@ private fun StoryList(
     openStory: (Story) -> Unit,
     openArticle: (Story) -> Unit,
     toggleBookmark: (Story) -> Unit,
+    openProfile: (String) -> Unit,
     load: (Boolean) -> Unit,
     onRefresh: (() -> Unit)?,
     empty: String,
@@ -319,7 +324,8 @@ private fun StoryList(
                         Column(Modifier.widthIn(max = ReadableWidth).fillMaxWidth()) {
                             StoryEntry(
                                 story, settings.compact, story.id in settings.readStories, settings.dimRead,
-                                story.id in bookmarkedIds, { openStory(story) }, { openArticle(story) }, { toggleBookmark(story) },
+                                story.id in bookmarkedIds, { openStory(story) }, { openArticle(story) },
+                                { toggleBookmark(story) }, openProfile,
                             )
                             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                         }
@@ -351,7 +357,7 @@ private fun StoryList(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StoryEntry(
+internal fun StoryEntry(
     story: Story,
     compact: Boolean,
     read: Boolean,
@@ -360,6 +366,7 @@ private fun StoryEntry(
     openStory: () -> Unit,
     openArticle: () -> Unit,
     toggleBookmark: () -> Unit,
+    openProfile: (String) -> Unit,
 ) {
     val dimmed = read && dimRead
     Column(
@@ -435,6 +442,20 @@ private fun StoryEntry(
                     .semantics { contentDescription = "$bookmarkAction: ${story.title}" },
             ) {
                 Icon(if (bookmarked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, contentDescription = null)
+            }
+            story.author?.let { author ->
+                var menuOpen by remember { mutableStateOf(false) }
+                Box(Modifier.align(Alignment.CenterVertically)) {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Post options: ${story.title}")
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        ViewProfileMenuItem {
+                            menuOpen = false
+                            openProfile(author)
+                        }
+                    }
+                }
             }
         }
     }
