@@ -65,6 +65,36 @@ class BrowsingTest {
     private val newestStory = story.copy(id = 4, title = "Latest terminal story")
 
     @Test
+    fun showsPostAgeAboveTitleAndAfterCompactPoints() {
+        val linkedStory = story.copy(
+            id = 5, title = "Linked terminal story", articleUrl = "https://example.com/",
+            domain = "example.com", score = 15, age = "2 months ago",
+        )
+        start(feedTail = listOf(linkedStory))
+        compose.onNodeWithText("Ask").performClick()
+
+        val title = compose.onNodeWithText(linkedStory.title, useUnmergedTree = true)
+        val domain = compose.onNodeWithText("example.com", useUnmergedTree = true)
+        val regularAge = compose.onNodeWithContentDescription("2 months ago", useUnmergedTree = true)
+            .assertIsDisplayed()
+        val ageBounds = regularAge.fetchSemanticsNode().boundsInRoot
+        assertTrue(domain.fetchSemanticsNode().boundsInRoot.right <= ageBounds.left)
+        assertTrue(ageBounds.bottom <= title.fetchSemanticsNode().boundsInRoot.top)
+        compose.onNodeWithText("15 points · alice", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("1 hour ago", useUnmergedTree = true).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Compact feed").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        val compactMetadata =
+            compose.onNodeWithContentDescription("15 pts · 2 months ago", useUnmergedTree = true)
+                .assertIsDisplayed()
+        assertTrue(compactMetadata.fetchSemanticsNode().boundsInRoot.bottom <= title.fetchSemanticsNode().boundsInRoot.top)
+        compose.onNodeWithText("15 points · alice", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun browsesCategoriesAndCollapsesAThreadWhileKeepingItsRoot() {
         start()
         compose.onNodeWithText("Ask").performClick()
