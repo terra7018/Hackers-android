@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 
 class MainActivity : ComponentActivity() {
+    private val widgets by lazy { HomeWidgets(applicationContext) }
     private val model by lazy {
         ViewModelProvider(this, viewModelFactory {
             initializer {
@@ -21,8 +22,9 @@ class MainActivity : ComponentActivity() {
                 }.createSavedStateHandle()
                 HackersViewModel(
                     HackerNews(),
-                    UserStore(getSharedPreferences("hackers", MODE_PRIVATE)),
+                    UserStore(getSharedPreferences("hackers", MODE_PRIVATE), widgets::updateBookmarks),
                     savedState,
+                    widgets::publishFeed,
                 )
             }
         })[HackersViewModel::class.java]
@@ -33,6 +35,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handleLink(intent)
         setContent { HackersApp(model) }
+        WidgetRefreshJob.schedule(this, widgets)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -41,6 +44,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLink(intent: Intent) {
+        val tap = WidgetTap.from(intent)
+        if (tap != null) {
+            val story = widgets.findStory(tap, model.store.settings.value.bookmarks)
+            model.openWidgetStory(tap.storyId, story, tap.destination)
+            return
+        }
         if (intent.action == Intent.ACTION_VIEW) {
             intent.dataString?.let(::itemId)?.let { model.openDiscussion(it) }
         }

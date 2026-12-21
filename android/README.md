@@ -8,6 +8,7 @@ outside this directory and builds independently.
 - Share an HN discussion from the toolbar, or long-press a comment and choose **Share comment** to share its permalink.
 - Read articles in a themed browser Custom Tab (with a "View HN Discussion" menu action) or the external browser.
 - Search stories by popularity or date, and bookmark stories on this device.
+- Add Stories and Bookmarks widgets from your launcher. Set a feed category or bookmark order and choose whether taps open articles or discussions. Tap the widget heading to change its settings.
 - Choose System, Light, or Dark appearance and configure feed density, read-story dimming, and category memory.
 
 The public feeds and discussions come from Hacker News, and search uses HN
@@ -20,7 +21,7 @@ If refreshing fails, the feed keeps the stories already on screen so you can
 keep browsing and retry when connected. Android can restore your Bookmarks
 screen, open discussion, and current search (including its sort) if the
 system reclaims the app's process. It reloads live content from the network;
-feeds, search results, and comments aren't cached on disk.
+search results and comments aren't cached on disk. The Stories widget keeps first-page feed snapshots and refreshes them in the background when Android allows.
 
 ## Build and test
 

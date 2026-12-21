@@ -1,5 +1,17 @@
 <resources>
     <string name="app_name">Hackers</string>
+    <string name="widget_stories">Stories</string>
+    <string name="widget_bookmarks">Bookmarks</string>
+    <string name="widget_stories_description">Stories from a Hacker News feed</string>
+    <string name="widget_bookmarks_description">Stories you saved in Hackers</string>
+    <string name="widget_no_stories">No stories cached yet.</string>
+    <string name="widget_no_bookmarks">Save a story in Hackers to see it here.</string>
+    <string name="widget_comments">%d comments</string>
+    <string name="widget_shuffle">Shuffle bookmarks</string>
+    <string name="widget_feed">Feed</string>
+    <string name="widget_order">Order</string>
+    <string name="widget_destination">Open</string>
+    <string name="widget_save">Save widget</string>
     <style name="Theme.Hackers" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowBackground">#FFF8F4</item>
