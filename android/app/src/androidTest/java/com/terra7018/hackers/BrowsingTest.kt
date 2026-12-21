@@ -65,6 +65,60 @@ class BrowsingTest {
     private val newestStory = story.copy(id = 4, title = "Latest terminal story")
 
     @Test
+    fun opensProfilesFromPostsAndCommentsAndRoutesCommentHistory() {
+        val source = object : NewsSource by fakeSource(longDiscussion = true), ProfileSource {
+            override suspend fun publicProfile(username: String) =
+                PublicProfile(username, "<p>Public bio</p>", 23, "October 9, 2006")
+
+            override suspend fun profilePosts(username: String, sort: ProfilePostSort, page: Int) =
+                SearchPage(listOf(if (sort == ProfilePostSort.POPULAR) newestStory else story), null)
+
+            override suspend fun profileComments(username: String, page: Int) =
+                ProfileCommentsPage(listOf(ProfileComment(38, story.id, story.title, "Activity excerpt", "3 days ago")), null)
+        }
+        val store = freshStore()
+        val model = compose.runOnUiThread { HackersViewModel(source, store) }
+        compose.setContent { HackersApp(model) }
+        compose.onNodeWithText("Ask").performClick()
+        compose.onNodeWithContentDescription("Post options: ${story.title}").performClick()
+        compose.onNodeWithText("View Profile").performClick()
+        compose.onNodeWithText("Public bio", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("23 karma").assertIsDisplayed()
+        compose.onNodeWithText("Joined October 9, 2006").assertIsDisplayed()
+        compose.onNodeWithContentDescription("1 hour ago", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Share profile").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Sort posts").performClick()
+        compose.onNodeWithText("Popular").performClick()
+        compose.onNodeWithText(newestStory.title).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Bookmark: ${newestStory.title}").performClick()
+        assertTrue(store.settings.value.bookmarks.any { it.id == newestStory.id })
+        compose.runOnIdle {
+            model.handleDiscussionIntent(compose.activity.customTabDiscussionIntent(story.discussionUrl))
+        }
+        compose.onNodeWithText("A nested reply").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText(newestStory.title).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("alice", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Public bio", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("A nested reply").assertIsDisplayed()
+        compose.onNodeWithText("A root comment", substring = true, useUnmergedTree = true)
+            .performTouchInput { longClick(topLeft + center / 3f) }
+        compose.onNodeWithText("View Profile").performClick()
+        compose.onNodeWithText("Public bio", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Comments").performClick()
+        compose.onNodeWithContentDescription("3 days ago", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Sort posts").assertDoesNotExist()
+        compose.onNodeWithText(story.title).performClick()
+        compose.onNodeWithText("A nested reply").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Activity excerpt").performClick()
+        compose.onNodeWithText("Further down is a", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun showsPostAgeAboveTitleAndAfterCompactPoints() {
         val linkedStory = story.copy(
             id = 5, title = "Linked terminal story", articleUrl = "https://example.com/",
