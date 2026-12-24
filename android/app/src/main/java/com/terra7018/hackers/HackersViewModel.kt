@@ -25,7 +25,11 @@ data class UserSettings(
     val rememberCategory: Boolean = true,
     val dimRead: Boolean = true,
     val lastCategory: Category = Category.TOP,
-)
+    val openArticlesByDefault: Boolean = false,
+) {
+    internal fun opensArticleOnTap(story: Story): Boolean =
+        openArticlesByDefault && story.articleUrl?.let { itemId(it) == null } == true
+}
 
 class UserStore(
     private val preferences: SharedPreferences,

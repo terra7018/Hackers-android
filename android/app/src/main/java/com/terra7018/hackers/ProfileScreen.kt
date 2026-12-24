@@ -111,6 +111,7 @@ internal fun ProfileScreen(
                         story, settings.compact, story.id in settings.readStories, settings.dimRead,
                         story.id in bookmarks, { openStory(story) }, { openArticle(story) },
                         { toggleBookmark(story) }, openProfile,
+                        opensArticle = settings.opensArticleOnTap(story),
                         abbreviateAges = true,
                     )
                 }

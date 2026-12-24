@@ -17,11 +17,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
@@ -163,6 +166,84 @@ class BrowsingTest {
         compose.onNodeWithText("A nested reply").assertIsDisplayed()
         compose.onNodeWithContentDescription("Collapse thread by alice")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+    }
+
+    @Test
+    fun switchesFeedRowTapsBetweenDiscussionAndArticleWithoutChangingCommentPill() {
+        val linkedStory = story.copy(
+            id = 5, title = "Linked terminal story", articleUrl = "https://example.com/", commentCount = 7,
+        )
+        val source = fakeSource(feedTail = listOf(linkedStory))
+        val store = startWith(object : NewsSource by source {
+            override suspend fun discussion(url: String): DiscussionPage =
+                if (itemId(url) == linkedStory.id) {
+                    DiscussionPage(linkedStory, "Linked story discussion", emptyList(), null)
+                } else {
+                    source.discussion(url)
+                }
+        })
+        compose.onNodeWithText("Ask").performClick()
+
+        var browserIntent: Intent? = null
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_VIEW) return null
+                browserIntent = intent
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
+        }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.addMonitor(monitor)
+        try {
+            val title = compose.onNodeWithText(linkedStory.title, useUnmergedTree = true)
+            val pill = compose.onNodeWithText("7 comments")
+            val linkedDiscussion = compose.onNodeWithText("Linked story discussion", useUnmergedTree = true)
+            val back = compose.onNodeWithContentDescription("Back")
+            val settings = compose.onNodeWithContentDescription("Settings")
+            val openArticlesByDefault = compose.onNodeWithText("Open articles by default")
+
+            title.performTouchInput { click() }
+            linkedDiscussion.assertIsDisplayed()
+            back.performClick()
+            pill.assertHasClickAction().performTouchInput { click() }
+            linkedDiscussion.assertIsDisplayed()
+            back.performClick()
+            assertEquals(null, compose.runOnIdle { browserIntent })
+
+            settings.performClick()
+            openArticlesByDefault.assertIsOff().performClick()
+            openArticlesByDefault.assertIsOn()
+            compose.onNodeWithText("Open links in external browser").performClick()
+            back.performClick()
+            val preferences = compose.activity.getSharedPreferences("instrumented", 0)
+            assertTrue(UserStore(preferences).settings.value.openArticlesByDefault)
+            compose.runOnIdle { store.update { it.copy(readStories = emptySet()) } }
+
+            title.performTouchInput { click() }
+            val opened = compose.runOnIdle { browserIntent }
+            assertEquals(linkedStory.articleUrl, opened?.dataString)
+            assertEquals(false, opened?.hasExtra("android.support.customtabs.extra.SESSION"))
+            assertTrue(linkedStory.id in UserStore(preferences).settings.value.readStories)
+            title.assertIsDisplayed()
+
+            compose.runOnIdle { browserIntent = null }
+            pill.performTouchInput { click() }
+            linkedDiscussion.assertIsDisplayed()
+            back.performClick()
+            compose.onNodeWithText(story.title, useUnmergedTree = true).performTouchInput { click() }
+            compose.onNodeWithText("A nested reply").assertIsDisplayed()
+            back.performClick()
+            assertEquals(null, compose.runOnIdle { browserIntent })
+
+            settings.performClick()
+            openArticlesByDefault.performClick().assertIsOff()
+            assertEquals(false, UserStore(preferences).settings.value.openArticlesByDefault)
+            back.performClick()
+            title.performTouchInput { click() }
+            linkedDiscussion.assertIsDisplayed()
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
     }
 
     @Test

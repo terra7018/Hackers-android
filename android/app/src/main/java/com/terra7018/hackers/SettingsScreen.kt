@@ -59,6 +59,9 @@ fun SettingsScreen(
                 update { it.copy(rememberCategory = checked) }
             }
             Setting("Dim read stories", settings.dimRead) { checked -> update { it.copy(dimRead = checked) } }
+            Setting("Open articles by default", settings.openArticlesByDefault) { checked ->
+                update { it.copy(openArticlesByDefault = checked) }
+            }
             Heading("Browser")
             Setting("Open links in external browser", settings.externalBrowser) { checked ->
                 update { it.copy(externalBrowser = checked) }
