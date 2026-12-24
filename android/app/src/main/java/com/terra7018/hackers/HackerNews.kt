@@ -27,7 +27,7 @@ const val HN = "https://news.ycombinator.com"
 enum class Category(val label: String, val path: String?) {
     TOP("Top", "news"), NEW("New", "newest"), BEST("Best", "best"),
     ASK("Ask", "ask"), SHOW("Show", "show"), JOBS("Jobs", "jobs"),
-    ACTIVE("Active", "active"), BOOKMARKS("Bookmarks", null),
+    ACTIVE("Active", "active"), POOL("Pool", "pool"), BOOKMARKS("Bookmarks", null),
 }
 
 data class Story(

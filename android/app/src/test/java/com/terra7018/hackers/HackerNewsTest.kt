@@ -48,6 +48,46 @@ class HackerNewsTest {
     }
 
     @Test
+    fun poolCategoryFollowsActiveAndUsesNextCursorPagination() {
+        val feeds = Category.entries.filter { it.path != null }
+        val activeIndex = feeds.indexOf(Category.ACTIVE)
+        assertTrue(activeIndex >= 0)
+        assertEquals(Category.POOL, feeds[activeIndex + 1])
+        assertEquals("Pool", Category.POOL.label)
+        assertEquals("pool", Category.POOL.path)
+
+        val page1Html = """
+            <table>
+              <tr class="athing submission" id="123"><td><span class="titleline">
+                <a href="https://example.org/pool-1">Pool Story 1</a></span></td></tr>
+              <tr><td class="subtext"><span class="score">42 points</span>
+                by <a href="user?id=alice">alice</a> <span class="age">1 hour ago</span>
+                <a href="item?id=123">7&nbsp;comments</a></td></tr>
+              <tr><td><a class="morelink" href="pool?next=123&amp;n=31">More</a></td></tr>
+            </table>
+        """
+        val page2Html = """
+            <table>
+              <tr class="athing submission" id="123"><td><span class="titleline">
+                <a href="https://example.org/pool-1">Pool Story 1</a></span></td></tr>
+              <tr><td class="subtext"><span class="score">42 points</span></td></tr>
+              <tr class="athing submission" id="124"><td><span class="titleline">
+                <a href="https://example.org/pool-2">Pool Story 2</a></span></td></tr>
+              <tr><td class="subtext"><span class="score">18 points</span></td></tr>
+            </table>
+        """
+        val network = ScriptedFetch(page1Html, page2Html)
+        val first = runBlocking { network.source().feed("$HN/${Category.POOL.path}") }
+        assertEquals(listOf(123L), first.stories.map(Story::id))
+        assertEquals("$HN/pool?next=123&n=31", first.nextUrl)
+
+        val second = runBlocking { network.source().feed(first.nextUrl!!) }
+        assertEquals(listOf(123L, 124L), second.stories.map(Story::id))
+        assertNull(second.nextUrl)
+        assertEquals(listOf("$HN/pool", "$HN/pool?next=123&n=31"), network.requests)
+    }
+
+    @Test
     fun collapsingNestedThreadsDoesNotHideSiblingsOrLoseChildState() {
         val rows = listOf(1 to 0, 2 to 1, 3 to 2, 4 to 1, 5 to 0)
             .map { (id, depth) -> Comment(id.toLong(), depth, "user", "now", "Body") }

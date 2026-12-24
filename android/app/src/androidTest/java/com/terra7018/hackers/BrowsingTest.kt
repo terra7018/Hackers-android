@@ -39,6 +39,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -874,6 +875,49 @@ class BrowsingTest {
         compose.onNodeWithText("Top").performClick()
         compose.onNodeWithText("Page two story").assertIsDisplayed()
         check(topFetches == 1)
+    }
+
+    @Test
+    fun selectsPoolFeedAfterActiveAndPaginatesWithNextCursor() {
+        val page1 = (1L..12L).map { i ->
+            Story(i, "Pool story $i", "https://example.org/pool/$i", "example.org", "alice", 10, 5, "1 hour ago")
+        }
+        val page2 = listOf(
+            page1.last(),
+            Story(13L, "Pool page two story", "https://example.org/pool/13", "example.org", "bob", 20, 3, "2 hours ago"),
+        )
+        val requests = mutableListOf<String>()
+        val source = object : NewsSource {
+            override suspend fun feed(url: String): FeedPage {
+                requests += url
+                return when (url) {
+                    "$HN/pool" -> FeedPage(page1, "$HN/pool?next=12&n=31")
+                    "$HN/pool?next=12&n=31" -> FeedPage(page2, null)
+                    else -> FeedPage(listOf(story), null)
+                }
+            }
+
+            override suspend fun discussion(url: String) = DiscussionPage(story, null, emptyList(), null)
+            override suspend fun search(query: String, newest: Boolean, page: Int) = SearchPage(emptyList(), null)
+        }
+        startWith(source)
+
+        compose.onNodeWithText("Pool").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Active").assertIsDisplayed()
+        val activeBounds = compose.onNodeWithText("Active").fetchSemanticsNode().boundsInRoot
+        val poolBounds = compose.onNodeWithText("Pool").fetchSemanticsNode().boundsInRoot
+        assertTrue(activeBounds.right <= poolBounds.left)
+
+        compose.onNodeWithText("Pool").performClick()
+        compose.onNodeWithText("Pool story 1").assertIsDisplayed()
+
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Pool story 12"))
+        compose.waitUntil(5_000) {
+            runCatching { compose.onNodeWithText("Pool page two story").assertIsDisplayed() }.isSuccess
+        }
+        assertEquals(1, compose.onAllNodesWithText("Pool story 12").fetchSemanticsNodes().size)
+        assertTrue("$HN/pool" in requests)
+        assertTrue("$HN/pool?next=12&n=31" in requests)
     }
 
     @Test

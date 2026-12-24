@@ -153,11 +153,7 @@ internal class HomeWidgets(private val context: Context) {
     ): RemoteViews {
         val bookmarks = category == Category.BOOKMARKS
         val views = RemoteViews(context.packageName, R.layout.home_widget)
-        views.setTextViewText(R.id.widget_heading, when (category) {
-            Category.TOP, Category.BEST, Category.NEW -> "${category.label} stories"
-            Category.ASK, Category.SHOW -> "${category.label} HN"
-            else -> category.label
-        })
+        views.setTextViewText(R.id.widget_heading, widgetHeading(category))
         val configure = Intent(context, WidgetConfigurationActivity::class.java)
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
         views.setOnClickPendingIntent(R.id.widget_heading, PendingIntent.getActivity(context, id, configure, FLAGS))
