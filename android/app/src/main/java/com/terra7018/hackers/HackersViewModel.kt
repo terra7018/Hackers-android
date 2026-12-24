@@ -12,7 +12,6 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
@@ -94,12 +93,7 @@ class HackersViewModel(
         private set
     private var feeds by mutableStateOf<Map<Category, Page<Story, String>>>(emptyMap())
     val feed: Page<Story, String> get() = feeds[category] ?: Page()
-    var searchResults by mutableStateOf(Page<Story, Int>())
-        private set
-    var searchQuery by mutableStateOf((savedState.get<Any>("searchQuery") as? String).orEmpty())
-        private set
-    var newestFirst by mutableStateOf(savedState.get<Any>("newestFirst") as? Boolean ?: false)
-        private set
+    internal val search = SearchState(source, savedState, viewModelScope)
     var discussion by mutableStateOf<DiscussionUi?>(null)
         private set
     var profile by mutableStateOf<ProfileViewModel?>(null)
@@ -113,13 +107,11 @@ class HackersViewModel(
             ?: Category.TOP
     } else category
     private val feedJobs = mutableMapOf<Category, Job>()
-    private var searchJob: Job? = null
     private var discussionJob: Job? = null
     private val previousDetails = ArrayDeque<DetailEntry>()
 
     init {
         loadFeed()
-        if (searchQuery.isNotBlank()) loadSearch(append = false)
         (savedState.get<Any>("discussionId") as? Long)?.takeIf { it > 0 }?.let { id ->
             (savedState.get<Any>("discussionBackStack") as? LongArray)?.forEach { previousId ->
                 if (previousId > 0) previousDetails.addLast(DiscussionEntry(previousId))
@@ -187,44 +179,6 @@ class HackersViewModel(
                     error = !isRefresh,
                     refreshError = isRefresh,
                 ))
-            }
-        }
-    }
-
-    fun updateSearchQuery(query: String) {
-        val previous = searchQuery.trim()
-        searchQuery = query
-        savedState["searchQuery"] = query
-        if (previous != query.trim()) loadSearch(append = false, debounce = true)
-    }
-
-    fun updateSearchSort(newest: Boolean) {
-        if (newestFirst == newest) return
-        newestFirst = newest
-        savedState["newestFirst"] = newest
-        loadSearch(false)
-    }
-
-    fun loadSearch(append: Boolean) = loadSearch(append, debounce = false)
-
-    private fun loadSearch(append: Boolean, debounce: Boolean) {
-        val previous = if (append) searchResults else Page()
-        val pageNumber = if (append) previous.next else 0
-        if (append && (pageNumber == null || searchResults.loading)) return
-        searchJob?.cancel()
-        val query = searchQuery.trim()
-        val newest = newestFirst
-        searchResults = previous.copy(loading = query.isNotEmpty(), error = false)
-        if (query.isEmpty() || pageNumber == null) return
-        searchJob = viewModelScope.launch {
-            try {
-                if (debounce) delay(300)
-                val page = source.search(query, newest, pageNumber)
-                searchResults = Page((previous.items + page.stories).distinctBy(Story::id), page.nextPage)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                searchResults = previous.copy(loading = false, error = true)
             }
         }
     }

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -276,7 +277,7 @@ class BrowsingTest {
                     DiscussionPage(story, bodyHtml, listOf(Comment(2, 0, "alice", "now", "Comment: $discussionUrl")), null)
                 }
 
-                override suspend fun search(query: String, newest: Boolean, page: Int) =
+                override suspend fun search(query: String, newest: Boolean, page: Int, author: String?) =
                     SearchPage(emptyList(), null)
             },
             initialSettings = UserSettings(externalBrowser = true),
@@ -488,6 +489,27 @@ class BrowsingTest {
         compose.onNodeWithText(story.title).assertDoesNotExist()
 
         compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNodeWithText("Search Hacker News stories by keyword.").assertIsDisplayed()
+        compose.onNodeWithText(newestStory.title).assertDoesNotExist()
+    }
+
+    @Test
+    fun searchesByAuthorWithoutKeywordsAndClearsTheFilter() {
+        start()
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNodeWithText("Author").performClick()
+        compose.onNodeWithText("Username").performTextInput("Alice,comment")
+        compose.onNodeWithText("Use letters, numbers, dashes or underscores.").assertIsDisplayed()
+        compose.onNodeWithText("Apply").assertIsNotEnabled()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Author").performClick()
+        compose.onNodeWithText("Username").performTextInput("  Alice  ")
+        compose.onNodeWithText("Apply").performClick()
+        waitForStory(story)
+        compose.onNodeWithText("Alice").assertIsDisplayed()
+        compose.onNodeWithText("Newest").performClick()
+        waitForStory(newestStory)
+        compose.onNodeWithContentDescription("Clear author").performClick()
         compose.onNodeWithText("Search Hacker News stories by keyword.").assertIsDisplayed()
         compose.onNodeWithText(newestStory.title).assertDoesNotExist()
     }
@@ -733,7 +755,8 @@ class BrowsingTest {
                 page2.single(), null, listOf(Comment(99, 0, "bob", "now", "Great read")), null,
             )
 
-            override suspend fun search(query: String, newest: Boolean, page: Int) = SearchPage(emptyList(), null)
+            override suspend fun search(query: String, newest: Boolean, page: Int, author: String?) =
+                SearchPage(emptyList(), null)
         }
         startWith(source)
 
@@ -809,7 +832,8 @@ class BrowsingTest {
         return object : NewsSource {
             override suspend fun feed(url: String) = FeedPage(listOf(story).takeIf { url.endsWith("/ask") }.orEmpty(), null)
             override suspend fun discussion(url: String) = network.discussion(url)
-            override suspend fun search(query: String, newest: Boolean, page: Int) = SearchPage(emptyList(), null)
+            override suspend fun search(query: String, newest: Boolean, page: Int, author: String?) =
+                SearchPage(emptyList(), null)
         }
     }
 
@@ -841,7 +865,8 @@ class BrowsingTest {
             }
 
             override suspend fun discussion(url: String) = DiscussionPage(initial, null, emptyList(), null)
-            override suspend fun search(query: String, newest: Boolean, page: Int) = SearchPage(emptyList(), null)
+            override suspend fun search(query: String, newest: Boolean, page: Int, author: String?) =
+                SearchPage(emptyList(), null)
         }
         startWith(source)
 
@@ -976,9 +1001,11 @@ class BrowsingTest {
                 )
             }
 
-            override suspend fun search(query: String, newest: Boolean, page: Int) =
+            override suspend fun search(query: String, newest: Boolean, page: Int, author: String?) =
                 SearchPage(
-                    if (query == "terminal") listOf(if (newest) newestStory else story) + moreSearchResults else emptyList(),
+                    if ((query == "terminal" && author == null) || (query.isEmpty() && author == "Alice")) {
+                        listOf(if (newest) newestStory else story) + moreSearchResults
+                    } else emptyList(),
                     null,
                 )
         }
