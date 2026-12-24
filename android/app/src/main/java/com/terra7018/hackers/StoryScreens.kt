@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +49,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -69,6 +72,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -141,12 +145,15 @@ fun SearchScreen(
     onSearchFocusChanged: (Boolean) -> Unit,
     showSortInHeader: Boolean,
 ) {
-    val query = model.searchQuery.trim()
+    val search = model.search
+    val query = search.query.trim()
+    val author = search.author
     val focus = LocalFocusManager.current
     val windowInfo = LocalWindowInfo.current
     val searchField = remember { FocusRequester() }
     val scrollHeader = LocalDensity.current.fontScale >= 1.4f
     var focusOnEntry by remember { mutableStateOf(autoFocus) }
+    var editingAuthor by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (focusOnEntry && scrollHeader) {
             listState.scrollToItem(0)
@@ -166,7 +173,7 @@ fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OutlinedTextField(
-                model.searchQuery, model::updateSearchQuery,
+                search.query, search::updateQuery,
                 modifier = Modifier.fillMaxWidth()
                     .focusRequester(searchField).onFocusChanged {
                         if (fieldFocused != it.isFocused) {
@@ -175,10 +182,10 @@ fun SearchScreen(
                         }
                     },
                 label = { Text("Search Hacker News") },
-                trailingIcon = if (model.searchQuery.isNotEmpty()) {
+                trailingIcon = if (search.query.isNotEmpty()) {
                     {
                         IconButton(onClick = {
-                            model.updateSearchQuery("")
+                            search.updateQuery("")
                             searchField.requestFocus()
                         }) { Icon(Icons.Filled.Close, "Clear search") }
                     }
@@ -187,26 +194,84 @@ fun SearchScreen(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             )
-            if (showSortInHeader) SearchSortOptions(model.newestFirst, model::updateSearchSort)
+            if (showSortInHeader) SearchSortOptions(search.newestFirst, search::updateSort)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(
+                    selected = author != null,
+                    onClick = {
+                        focus.clearFocus()
+                        editingAuthor = true
+                    },
+                    label = { Text(author ?: "Author", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.Filled.Person, null) },
+                    modifier = Modifier.widthIn(max = 240.dp),
+                )
+                if (author != null) {
+                    IconButton(onClick = { search.updateAuthor(null) }) {
+                        Icon(Icons.Filled.Close, "Clear author")
+                    }
+                }
+            }
         }
     }
     Column(modifier.imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (!scrollHeader) header()
         StoryList(
-            page = model.searchResults,
+            page = search.results,
             settings = settings,
             listState = listState,
             openStory = openStory,
             openArticle = openArticle,
             toggleBookmark = model::toggleBookmark,
             openProfile = model::openProfile,
-            load = model::loadSearch,
+            load = search::load,
             onRefresh = null,
-            empty = if (query.isEmpty()) "Search Hacker News stories by keyword." else "No matching stories.",
+            empty = when {
+                author != null -> "No matching stories. Usernames are case sensitive."
+                query.isEmpty() -> "Search Hacker News stories by keyword."
+                else -> "No matching stories."
+            },
             header = if (scrollHeader) header else null,
-            paginationKey = query to model.newestFirst,
+            paginationKey = Triple(query, author, search.newestFirst),
         )
     }
+    if (editingAuthor) {
+        SearchAuthorDialog(author, search::updateAuthor, onDismiss = { editingAuthor = false })
+    }
+}
+
+@Composable
+private fun SearchAuthorDialog(author: String?, onApply: (String) -> Boolean, onDismiss: () -> Unit) {
+    var input by rememberSaveable { mutableStateOf(author.orEmpty()) }
+    val valid = normalizeSearchAuthor(input) != null
+    val invalid = input.isNotBlank() && !valid
+    val field = remember { FocusRequester() }
+    val apply = { if (valid && onApply(input)) onDismiss() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Filter by author") },
+        text = {
+            val windowInfo = LocalWindowInfo.current
+            LaunchedEffect(Unit) {
+                snapshotFlow { windowInfo.isWindowFocused }.first { it }
+                field.requestFocus()
+            }
+            OutlinedTextField(
+                input, { input = it },
+                modifier = Modifier.fillMaxWidth().focusRequester(field),
+                label = { Text("Username") },
+                singleLine = true,
+                isError = invalid,
+                supportingText = if (invalid) {
+                    { Text("Use letters, numbers, dashes or underscores.") }
+                } else null,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { apply() }),
+            )
+        },
+        confirmButton = { TextButton(onClick = apply, enabled = valid) { Text("Apply") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

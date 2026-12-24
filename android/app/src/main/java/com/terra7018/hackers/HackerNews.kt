@@ -57,7 +57,7 @@ data class SearchPage(val stories: List<Story>, val nextPage: Int?)
 interface NewsSource {
     suspend fun feed(url: String): FeedPage
     suspend fun discussion(url: String): DiscussionPage
-    suspend fun search(query: String, newest: Boolean, page: Int): SearchPage
+    suspend fun search(query: String, newest: Boolean, page: Int, author: String? = null): SearchPage
 }
 
 private val discussionBackoffMillis = listOf(400L, 1_000L)
@@ -96,11 +96,15 @@ class HackerNews(
         }
     }
 
-    override suspend fun search(query: String, newest: Boolean, page: Int) = withContext(Dispatchers.IO) {
-        val endpoint = if (newest) "search_by_date" else "search"
-        val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
-        parseSearch(fetch("https://hn.algolia.com/api/v1/$endpoint?tags=story&query=$encoded&page=$page"))
-    }
+    override suspend fun search(query: String, newest: Boolean, page: Int, author: String?) =
+        withContext(Dispatchers.IO) {
+            require(author == null || isValidSearchAuthor(author))
+            val endpoint = if (newest) "search_by_date" else "search"
+            val tags = if (author == null) "story" else "story,author_$author"
+            val encodedTags = URLEncoder.encode(tags, StandardCharsets.UTF_8.name())
+            val encodedQuery = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+            parseSearch(fetch("https://hn.algolia.com/api/v1/$endpoint?tags=$encodedTags&query=$encodedQuery&page=$page"))
+        }
 
     override suspend fun publicProfile(username: String) = withContext(Dispatchers.IO) {
         parsePublicProfile(fetch(profileUrl(username)))

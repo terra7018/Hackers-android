@@ -122,12 +122,15 @@ fun HackersApp(model: HackersViewModel) {
         }
     }
     val searchListState = rememberLazyListState()
-    var lastSearchQuery by rememberSaveable { mutableStateOf(model.searchQuery) }
-    var lastNewestFirst by rememberSaveable { mutableStateOf(model.newestFirst) }
-    LaunchedEffect(model.searchQuery, model.newestFirst) {
-        if (model.searchQuery != lastSearchQuery || model.newestFirst != lastNewestFirst) {
-            lastSearchQuery = model.searchQuery
-            lastNewestFirst = model.newestFirst
+    val search = model.search
+    var lastSearchQuery by rememberSaveable { mutableStateOf(search.query) }
+    var lastSearchAuthor by rememberSaveable { mutableStateOf(search.author) }
+    var lastNewestFirst by rememberSaveable { mutableStateOf(search.newestFirst) }
+    LaunchedEffect(search.query, search.author, search.newestFirst) {
+        if (search.query != lastSearchQuery || search.author != lastSearchAuthor || search.newestFirst != lastNewestFirst) {
+            lastSearchQuery = search.query
+            lastSearchAuthor = search.author
+            lastNewestFirst = search.newestFirst
             searchListState.scrollToItem(0)
         }
     }
@@ -237,7 +240,7 @@ fun HackersApp(model: HackersViewModel) {
                                 Icon(Icons.Filled.Share, "Share discussion")
                             }
                         } else if (compactSearch) {
-                            SearchSortOptions(model.newestFirst, model::updateSearchSort)
+                            SearchSortOptions(search.newestFirst, search::updateSort)
                         } else if (screen == Screen.FEED) {
                             if (model.category != Category.BOOKMARKS) {
                                 IconButton(onClick = { model.loadFeed() }) { Icon(Icons.Filled.Refresh, "Refresh") }
