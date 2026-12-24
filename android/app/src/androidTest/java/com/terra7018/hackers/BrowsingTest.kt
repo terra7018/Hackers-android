@@ -114,6 +114,55 @@ class BrowsingTest {
     }
 
     @Test
+    fun permalinkTogglesUseTheStoryIdAndUpdateTheStashedDiscussion() {
+        val file = File.createTempFile("collapse", ".json", compose.activity.cacheDir)
+        try {
+            val permalinkId = 2L
+            val storySource = fakeSource()
+            val source = object : NewsSource by storySource {
+                override suspend fun discussion(url: String): DiscussionPage =
+                    storySource.discussion(if (itemId(url) == permalinkId) story.discussionUrl else url)
+            }
+            val collapsedThreads = CollapsedThreadsStore(file)
+            collapsedThreads.setCollapsed(true, commentId = permalinkId, storyId = story.id)
+            val store = freshStore()
+            val model = compose.runOnUiThread {
+                HackersViewModel(source, store, collapsedThreads = collapsedThreads).apply {
+                    openDiscussion(story.id, story)
+                }
+            }
+            compose.setContent { HackersApp(model) }
+            val expand = hasContentDescription("Expand thread by alice")
+            fun waitForCollapsedThread() {
+                compose.waitUntil(5_000) { compose.onAllNodes(expand).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText("A nested reply").assertDoesNotExist()
+            }
+            waitForCollapsedThread()
+
+            compose.runOnIdle { model.pushDiscussion(permalinkId) }
+            waitForCollapsedThread()
+            compose.onNode(expand).performClick()
+            waitForText("A nested reply")
+            assertEquals(mapOf(permalinkId to false), collapsedThreads.choices(story.id))
+            assertTrue(collapsedThreads.choices(permalinkId).isEmpty())
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("A nested reply").assertIsDisplayed()
+
+            compose.runOnIdle { model.pushDiscussion(permalinkId) }
+            waitForText("A nested reply")
+            compose.onNodeWithContentDescription("Collapse thread by alice").performClick()
+            waitForCollapsedThread()
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitForCollapsedThread()
+            assertEquals(mapOf(permalinkId to true), collapsedThreads.choices(story.id))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun opensProfilesFromPostsAndCommentsAndRoutesCommentHistory() {
         val source = object : NewsSource by fakeSource(longDiscussion = true), ProfileSource {
             override suspend fun publicProfile(username: String) =

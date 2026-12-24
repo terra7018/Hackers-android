@@ -364,9 +364,15 @@ class HackersViewModel(
         val current = discussion ?: return
         val storyId = current.story?.id ?: current.id
         val collapsed = id !in current.collapsed
-        discussion = current.copy(
-            collapsed = if (collapsed) current.collapsed + id else current.collapsed - id,
-        )
+        fun updated(choices: Set<Long>) = if (collapsed) choices + id else choices - id
+        discussion = current.copy(collapsed = updated(current.collapsed))
+        for (index in previousDetails.indices) {
+            val entry = previousDetails[index] as? DiscussionEntry ?: continue
+            val snapshot = entry.snapshot ?: continue
+            if ((snapshot.story?.id ?: snapshot.id) == storyId) {
+                previousDetails[index] = entry.copy(snapshot = snapshot.copy(collapsed = updated(snapshot.collapsed)))
+            }
+        }
         collapsedThreads?.setCollapsed(collapsed, commentId = id, storyId = storyId)
     }
 
