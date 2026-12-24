@@ -328,6 +328,7 @@ private fun StoryList(
                                 story, settings.compact, story.id in settings.readStories, settings.dimRead,
                                 story.id in bookmarkedIds, { openStory(story) }, { openArticle(story) },
                                 { toggleBookmark(story) }, openProfile,
+                                opensArticle = settings.opensArticleOnTap(story),
                                 abbreviateAges = abbreviateAges,
                             )
                             HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
@@ -370,13 +371,17 @@ internal fun StoryEntry(
     openArticle: () -> Unit,
     toggleBookmark: () -> Unit,
     openProfile: (String) -> Unit,
+    opensArticle: Boolean,
     abbreviateAges: Boolean,
 ) {
     val dimmed = read && dimRead
     Column(
         Modifier.fillMaxWidth()
             .semantics { if (read) stateDescription = "Read" }
-            .clickable(onClickLabel = "Open discussion", onClick = openStory)
+            .clickable(
+                onClickLabel = if (opensArticle) "Open article" else "Open discussion",
+                onClick = if (opensArticle) openArticle else openStory,
+            )
             .padding(start = 20.dp, end = 20.dp, top = if (compact) 10.dp else 16.dp, bottom = 7.dp),
     ) {
         val shortAge = if (abbreviateAges) abbreviatedPostAge(story.age)?.uppercase() else null
@@ -430,8 +435,9 @@ internal fun StoryEntry(
             verticalArrangement = Arrangement.Center,
         ) {
             Surface(
+                onClick = openStory,
                 color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.small,
-                modifier = Modifier.align(Alignment.CenterVertically).padding(vertical = 8.dp),
+                modifier = Modifier.align(Alignment.CenterVertically),
             ) {
                 Text(
                     story.commentCount?.let { if (it == 1) "1 comment" else "$it comments" } ?: "Discussion",
