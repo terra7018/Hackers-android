@@ -13,6 +13,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val widgets by lazy { HomeWidgets(applicationContext) }
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
                     UserStore(getSharedPreferences("hackers", MODE_PRIVATE), widgets::updateBookmarks),
                     savedState,
                     widgets::publishFeed,
+                    collapsedThreads = CollapsedThreadsStore(File(applicationContext.filesDir, "collapsed_threads.json")),
                 )
             }
         })[HackersViewModel::class.java]

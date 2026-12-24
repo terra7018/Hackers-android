@@ -245,6 +245,22 @@ fun parseSearch(
     return SearchPage(hits, next.takeIf { it < result.get("nbPages").asInt })
 }
 
+internal fun revealComment(comments: List<Comment>, collapsed: Set<Long>, targetId: Long): Set<Long> {
+    val targetIndex = comments.indexOfFirst { it.id == targetId }
+    if (targetIndex < 0 || collapsed.isEmpty()) return collapsed
+    val path = mutableSetOf(targetId)
+    var depth = comments[targetIndex].depth
+    for (index in targetIndex - 1 downTo 0) {
+        if (depth == 0) break
+        val comment = comments[index]
+        if (comment.depth < depth) {
+            path.add(comment.id)
+            depth = comment.depth
+        }
+    }
+    return collapsed - path
+}
+
 fun projectComments(comments: List<Comment>, collapsed: Set<Long>): List<CommentRow> {
     val descendants = IntArray(comments.size)
     val parents = ArrayDeque<Int>()

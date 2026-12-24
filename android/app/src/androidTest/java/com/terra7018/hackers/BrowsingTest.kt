@@ -59,6 +59,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.jsoup.HttpStatusException
 import org.junit.Test
+import java.io.File
 import java.io.IOException
 import java.net.SocketException
 
@@ -67,6 +68,103 @@ class BrowsingTest {
 
     private val story = Story(1, "Terminal stories", null, null, "alice", 12, 2, "1 hour ago")
     private val newestStory = story.copy(id = 4, title = "Latest terminal story")
+
+    @Test
+    fun manualCollapseSurvivesReopeningAndDeepLinkRevealDoesNotOverwriteIt() {
+        val file = File.createTempFile("collapse", ".json", compose.activity.cacheDir)
+        try {
+            val source = fakeSource()
+            val store = freshStore()
+            val collapsedThreads = CollapsedThreadsStore(file)
+            fun viewModel(news: NewsSource = source) =
+                HackersViewModel(news, store, collapsedThreads = collapsedThreads)
+            val model = compose.runOnUiThread { mutableStateOf(viewModel()) }
+            compose.setContent { HackersApp(model.value) }
+
+            compose.onNodeWithText("Ask").performClick()
+            compose.onNodeWithText(story.title).performClick()
+            waitForText("A nested reply")
+            compose.onNodeWithContentDescription("Collapse thread by alice").performClick()
+            compose.onNodeWithText("A nested reply").assertDoesNotExist()
+
+            compose.runOnIdle { model.value = viewModel().apply { openDiscussion(story.id, story) } }
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(hasContentDescription("Expand thread by alice")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("A nested reply").assertDoesNotExist()
+
+            compose.runOnIdle { model.value.pushDiscussion(story.id, story, targetCommentId = 3) }
+            waitForText("A nested reply")
+            compose.onNodeWithText("A nested reply").assertIsDisplayed()
+            assertEquals(mapOf(2L to true), collapsedThreads.choices(story.id))
+
+            val nextPage = "$HN/item?id=${story.id}&p=2"
+            val pagedSource = object : NewsSource by source {
+                override suspend fun discussion(url: String): DiscussionPage {
+                    val full = source.discussion(url)
+                    return if (url == nextPage) DiscussionPage(null, null, full.comments.drop(1), null)
+                    else full.copy(comments = full.comments.take(1), nextUrl = nextPage)
+                }
+            }
+            compose.runOnIdle {
+                model.value = viewModel(pagedSource).apply { pushDiscussion(story.id, story, targetCommentId = 3) }
+            }
+            waitForText("A nested reply")
+            compose.onNodeWithText("A nested reply").assertIsDisplayed()
+            assertEquals(mapOf(2L to true), CollapsedThreadsStore(file).choices(story.id))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun permalinkTogglesUseTheStoryIdAndUpdateTheStashedDiscussion() {
+        val file = File.createTempFile("collapse", ".json", compose.activity.cacheDir)
+        try {
+            val permalinkId = 2L
+            val storySource = fakeSource()
+            val source = object : NewsSource by storySource {
+                override suspend fun discussion(url: String): DiscussionPage =
+                    storySource.discussion(if (itemId(url) == permalinkId) story.discussionUrl else url)
+            }
+            val collapsedThreads = CollapsedThreadsStore(file)
+            collapsedThreads.setCollapsed(true, commentId = permalinkId, storyId = story.id)
+            val store = freshStore()
+            val model = compose.runOnUiThread {
+                HackersViewModel(source, store, collapsedThreads = collapsedThreads).apply {
+                    openDiscussion(story.id, story)
+                }
+            }
+            compose.setContent { HackersApp(model) }
+            val expand = hasContentDescription("Expand thread by alice")
+            fun waitForCollapsedThread() {
+                compose.waitUntil(5_000) { compose.onAllNodes(expand).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText("A nested reply").assertDoesNotExist()
+            }
+            waitForCollapsedThread()
+
+            compose.runOnIdle { model.pushDiscussion(permalinkId) }
+            waitForCollapsedThread()
+            compose.onNode(expand).performClick()
+            waitForText("A nested reply")
+            assertEquals(mapOf(permalinkId to false), collapsedThreads.choices(story.id))
+            assertTrue(collapsedThreads.choices(permalinkId).isEmpty())
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("A nested reply").assertIsDisplayed()
+
+            compose.runOnIdle { model.pushDiscussion(permalinkId) }
+            waitForText("A nested reply")
+            compose.onNodeWithContentDescription("Collapse thread by alice").performClick()
+            waitForCollapsedThread()
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitForCollapsedThread()
+            assertEquals(mapOf(permalinkId to true), collapsedThreads.choices(story.id))
+        } finally {
+            file.delete()
+        }
+    }
 
     @Test
     fun opensProfilesFromPostsAndCommentsAndRoutesCommentHistory() {
