@@ -11,9 +11,11 @@ import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
@@ -78,6 +80,7 @@ class HackersViewModel(
     val store: UserStore,
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val publishFeed: (Category, List<Story>, Long) -> Unit = { _, _, _ -> },
+    private val collapsedThreads: CollapsedThreadsStore? = null,
 ) : ViewModel() {
     private sealed interface DetailEntry
     private data class DiscussionEntry(val id: Long, val snapshot: DiscussionUi? = null) : DetailEntry
@@ -332,11 +335,21 @@ class HackersViewModel(
                         emptyList()
                     }
                 } else emptyList()
-                discussion = discussion?.copy(
-                    story = page.story ?: current.story,
-                    bodyHtml = page.bodyHtml ?: current.bodyHtml,
-                    comments = Page(if (focused.any { it.id == target }) focused else loaded, page.nextUrl),
-                )
+                val comments = if (focused.any { it.id == target }) focused else loaded
+                val restored = if (!append && collapsedThreads != null) {
+                    withContext(Dispatchers.IO) {
+                        collapsedThreads.choices(current.id).filterValues { it }.keys
+                    }
+                } else null
+                discussion = discussion?.let { active ->
+                    val collapsed = restored ?: active.collapsed
+                    active.copy(
+                        story = page.story ?: current.story,
+                        bodyHtml = page.bodyHtml ?: current.bodyHtml,
+                        comments = Page(comments, page.nextUrl),
+                        collapsed = active.targetCommentId?.let { revealComment(comments, collapsed, it) } ?: collapsed,
+                    )
+                }
                 if (!append) markRead(current.id)
             } catch (error: CancellationException) {
                 throw error
@@ -348,9 +361,11 @@ class HackersViewModel(
 
     fun toggleThread(id: Long) {
         val current = discussion ?: return
+        val collapsed = id !in current.collapsed
         discussion = current.copy(
-            collapsed = if (id in current.collapsed) current.collapsed - id else current.collapsed + id,
+            collapsed = if (collapsed) current.collapsed + id else current.collapsed - id,
         )
+        collapsedThreads?.setCollapsed(collapsed, commentId = id, storyId = current.id)
     }
 
     fun clearCommentTarget() {
