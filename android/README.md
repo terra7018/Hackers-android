@@ -3,7 +3,7 @@
 A native Kotlin and Jetpack Compose Hacker News client. The SwiftUI app lives
 outside this directory and builds independently.
 
-- Browse Top, New, Best, Ask, Show, Jobs, and Active with pull-to-refresh and automatic pagination.
+- Browse Top, New, Best, Ask, Show, Jobs, Active, and Pool with pull-to-refresh and automatic pagination.
 - Tap a comment body to collapse it and its replies, then tap the compact row to expand it again.
 - Share an HN discussion from the toolbar, or long-press a comment and choose **Share comment** to share its permalink.
 - Read articles in a themed browser Custom Tab (with a "View HN Discussion" menu action) or the external browser.

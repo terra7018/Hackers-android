@@ -69,4 +69,23 @@ class WidgetContentTest {
         assertEquals(StoryDestination.DISCUSSION, storyDestination(text, StoryDestination.ARTICLE))
         assertEquals(StoryDestination.DISCUSSION, storyDestination(null, StoryDestination.ARTICLE))
     }
+
+    @Test
+    fun poolFeedIsConfigurablePublishesSnapshotsAndUsesPoolHeading() {
+        val configurable = Category.entries.filter { it.path != null }
+        assertEquals(Category.POOL, configurable[configurable.indexOf(Category.ACTIVE) + 1])
+
+        val disk = mutableMapOf<String, String>()
+        val store = WidgetFeedSnapshots(disk::get) { key, value -> disk[key] = value }
+        val stories = listOf(story(10), story(11))
+        assertTrue(store.publish(Category.POOL, stories, 500))
+        assertEquals(WidgetFeedSnapshot(500, stories), store.load(Category.POOL))
+
+        assertEquals("Top stories", widgetHeading(Category.TOP))
+        assertEquals("Ask HN", widgetHeading(Category.ASK))
+        assertEquals("Active", widgetHeading(Category.ACTIVE))
+        assertEquals("Pool", widgetHeading(Category.POOL))
+        assertEquals("Jobs", widgetHeading(Category.JOBS))
+        assertEquals("Bookmarks", widgetHeading(Category.BOOKMARKS))
+    }
 }

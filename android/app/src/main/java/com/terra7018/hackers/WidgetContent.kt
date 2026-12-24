@@ -35,6 +35,12 @@ internal enum class StoryDestination(val label: String) {
 internal fun storyDestination(story: Story?, requested: StoryDestination): StoryDestination =
     if (story?.articleUrl == null) StoryDestination.DISCUSSION else requested
 
+internal fun widgetHeading(category: Category): String = when (category) {
+    Category.TOP, Category.BEST, Category.NEW -> "${category.label} stories"
+    Category.ASK, Category.SHOW -> "${category.label} HN"
+    else -> category.label
+}
+
 internal val Story.widgetDomain get() = domain?.lowercase()
 
 internal fun widgetRowCapacity(height: Float, fontScale: Float): Int =
