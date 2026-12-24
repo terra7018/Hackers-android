@@ -337,8 +337,9 @@ class HackersViewModel(
                 } else emptyList()
                 val comments = if (focused.any { it.id == target }) focused else loaded
                 val restored = if (!append && collapsedThreads != null) {
+                    val storyId = page.story?.id ?: current.id
                     withContext(Dispatchers.IO) {
-                        collapsedThreads.choices(current.id).filterValues { it }.keys
+                        collapsedThreads.choices(storyId).filterValues { it }.keys
                     }
                 } else null
                 discussion = discussion?.let { active ->
@@ -361,11 +362,12 @@ class HackersViewModel(
 
     fun toggleThread(id: Long) {
         val current = discussion ?: return
+        val storyId = current.story?.id ?: current.id
         val collapsed = id !in current.collapsed
         discussion = current.copy(
             collapsed = if (collapsed) current.collapsed + id else current.collapsed - id,
         )
-        collapsedThreads?.setCollapsed(collapsed, commentId = id, storyId = current.id)
+        collapsedThreads?.setCollapsed(collapsed, commentId = id, storyId = storyId)
     }
 
     fun clearCommentTarget() {
