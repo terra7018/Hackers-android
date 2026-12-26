@@ -232,7 +232,7 @@ private fun ProfileCommentEntry(comment: ProfileComment, openDiscussion: (Long, 
             val shortAge = abbreviatedPostAge(age)
             if (age != null && shortAge != null) {
                 Text(
-                    shortAge.uppercase(), style = MaterialTheme.typography.labelSmall,
+                    shortAge, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.clearAndSetSemantics { contentDescription = age },
                 )
