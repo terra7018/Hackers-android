@@ -898,7 +898,8 @@ class BrowsingTest {
             }
 
             override suspend fun discussion(url: String) = DiscussionPage(story, null, emptyList(), null)
-            override suspend fun search(query: String, newest: Boolean, page: Int) = SearchPage(emptyList(), null)
+            override suspend fun search(query: String, newest: Boolean, page: Int, author: String?) =
+                SearchPage(emptyList(), null)
         }
         startWith(source)
 
