@@ -449,7 +449,7 @@ internal fun StoryEntry(
             )
             .padding(start = 20.dp, end = 20.dp, top = if (compact) 10.dp else 16.dp, bottom = 7.dp),
     ) {
-        val shortAge = if (abbreviateAges) abbreviatedPostAge(story.age)?.uppercase() else null
+        val shortAge = if (abbreviateAges) abbreviatedPostAge(story.age) else null
         val headerInfo = if (compact) story.compactMetadata(if (abbreviateAges) shortAge else story.age)
         else shortAge.orEmpty()
         if (story.domain != null || headerInfo.isNotEmpty()) {

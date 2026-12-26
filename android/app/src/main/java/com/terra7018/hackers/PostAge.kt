@@ -33,7 +33,7 @@ internal fun abbreviatedPostAge(age: String?): String? {
         "hour", "hours" -> "h"
         "day", "days" -> "d"
         "week", "weeks" -> "w"
-        "month", "months" -> "mo"
+        "month", "months" -> "M"
         "year", "years" -> "y"
         else -> return label
     }
