@@ -12,6 +12,7 @@ class PostAgeTest {
         assertEquals("0s", abbreviatedPostAge(relativePostAge("2026-01-01T12:00:05Z", now)))
         assertEquals("1m", abbreviatedPostAge(relativePostAge("2026-01-01T11:58:59Z", now)))
         assertEquals("2w", abbreviatedPostAge(relativePostAge("2025-12-18T11:00:00Z", now)))
+        assertEquals("3M", abbreviatedPostAge(relativePostAge("2025-10-01T12:00:00Z", now)))
         assertEquals("1y", abbreviatedPostAge(relativePostAge("2025-01-01T12:00:00Z", now)))
         assertNull(relativePostAge("invalid", now))
     }
@@ -24,7 +25,7 @@ class PostAgeTest {
             "hour" to "h",
             "day" to "d",
             "week" to "w",
-            "month" to "mo",
+            "month" to "M",
             "year" to "y",
         )
         for ((unit, suffix) in units) {
